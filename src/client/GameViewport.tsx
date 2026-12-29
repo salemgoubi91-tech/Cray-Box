@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef } from 'react';
 import { loadSamplePlace } from '../scene-format/loadSamplePlace';
 import { AvatarAttachmentSlot, AvatarConfig } from './avatar/schema';
 import { AuthSync } from '../hub/AuthProvider';
-import { GameHud } from './components/GameHud';
+import { InGameHudOverlay } from '../components/hud/InGameHudOverlay';
 import { MultiplayerClient } from './multiplayer/mpClient';
 import { useClientStore } from './store';
 import { WorldEngine } from './WorldEngine';
+
+const GameHud = lazy(() =>
+  import('./components/GameHud').then((m) => ({ default: m.GameHud })),
+);
 import { createUuid } from '../shared/math';
 import { mapAssetToAvatarPatch, type CatalogAsset } from '../shared/economySchemas';
 import {
@@ -23,7 +27,12 @@ import {
 import { fetchGameDetail, fetchGameSceneJson, fetchHubFeed } from '../hub/hubClient';
 import type { GameGenre, GameSortMode } from '../shared/hubSchemas';
 
-export function GameViewport() {
+export interface GameViewportProps {
+  stage5Mode?: boolean;
+  onLeaveGame?: () => void;
+}
+
+export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportProps = {}) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<WorldEngine | null>(null);
   const mpClientRef = useRef<MultiplayerClient | null>(null);
@@ -245,6 +254,9 @@ export function GameViewport() {
         mpAutoJoinedRef.current = true;
       }
       void engine.init().then(() => {
+        if (stage5Mode && useClientStore.getState().appState === 'title') {
+          useClientStore.getState().setAppState('playing');
+        }
         if (useClientStore.getState().appState === 'playing' && !mpAutoJoinedRef.current) {
           mpAutoJoinedRef.current = true;
           connectMultiplayer();
@@ -273,7 +285,7 @@ export function GameViewport() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [connectMultiplayer, refreshRoomsAndFriends]);
+  }, [connectMultiplayer, refreshRoomsAndFriends, stage5Mode]);
 
   const handleStart = useCallback(() => {
     useClientStore.getState().setAppState('playing');
@@ -302,6 +314,10 @@ export function GameViewport() {
 
   const handleTouchLookDelta = useCallback((dx: number, dy: number) => {
     engineRef.current?.applyTouchLookDelta(dx, dy);
+  }, []);
+
+  const handleTouchZoomDelta = useCallback((delta: number) => {
+    engineRef.current?.applyCameraZoomDelta(delta);
   }, []);
 
   const getPlaceJson = useCallback(() => {
@@ -737,42 +753,68 @@ export function GameViewport() {
       {/* Isolated WebGL canvas mount outside React HUD reconciliation */}
       <div ref={mountRef} className="fixed inset-0 h-full w-full" />
 
-      <GameHud
-        onStart={handleStart}
-        onRespawn={handleRespawn}
-        onResetCamera={handleResetCamera}
-        onToggleShiftLock={handleToggleShiftLock}
-        onTouchMove={handleTouchMove}
-        onTouchJump={handleTouchJump}
-        onTouchLookDelta={handleTouchLookDelta}
-        getPlaceJson={getPlaceJson}
-        loadPlaceJson={loadPlaceJson}
-        onApplyAvatarConfig={handleApplyAvatarConfig}
-        onUploadClothing={handleUploadClothing}
-        onUploadGlb={handleUploadGlb}
-        onClearGlb={handleClearGlb}
-        onResetAvatar={handleResetAvatar}
-        onJoinRoom={(roomId) => connectMultiplayer(roomId)}
-        onRefreshRooms={refreshRoomsAndFriends}
-        onSendChat={handleSendChat}
-        onSendEmote={handleSendEmote}
-        onSendPing={handleSendPing}
-        onSendOversizedUnreliableTest={handleSendOversizedUnreliableTest}
-        onSendForgedTeleport={handleSendForgedTeleport}
-        onRefreshEconomy={() => void refreshEconomy()}
-        onBuyAsset={handleBuyAsset}
-        onBuyResale={handleBuyResale}
-        onListResale={handleListResale}
-        onEquipAsset={handleEquipAsset}
-        onCheckPass={handleCheckPass}
-        onSelectCreator={handleSelectCreator}
-        onRunEscrowRelease={handleRunEscrowRelease}
-        onPlayGame={handlePlayGame}
-        onOpenGameDetail={handleOpenGameDetail}
-        onRefreshHubFeed={(opts) => void refreshHubFeed(opts)}
-        onReturnToHub={handleReturnToHub}
-        onOpenStudio={handleOpenStudio}
-      />
+      {stage5Mode ? (
+        <InGameHudOverlay
+          onRespawn={handleRespawn}
+          onResetCamera={handleResetCamera}
+          onToggleShiftLock={handleToggleShiftLock}
+          onLeaveGame={() => {
+            mpClientRef.current?.disconnect();
+            useClientStore.getState().resetMpSession();
+            engineRef.current?.clearRemotePlayers();
+            if (onLeaveGame) {
+              onLeaveGame();
+            } else {
+              handleReturnToHub();
+            }
+          }}
+          onSendChat={handleSendChat}
+          onSendEmote={handleSendEmote}
+          onTouchMove={handleTouchMove}
+          onTouchJump={handleTouchJump}
+          onTouchLookDelta={handleTouchLookDelta}
+          onZoomDelta={handleTouchZoomDelta}
+        />
+      ) : (
+        <Suspense fallback={null}>
+          <GameHud
+            onStart={handleStart}
+            onRespawn={handleRespawn}
+            onResetCamera={handleResetCamera}
+            onToggleShiftLock={handleToggleShiftLock}
+            onTouchMove={handleTouchMove}
+            onTouchJump={handleTouchJump}
+            onTouchLookDelta={handleTouchLookDelta}
+            getPlaceJson={getPlaceJson}
+            loadPlaceJson={loadPlaceJson}
+            onApplyAvatarConfig={handleApplyAvatarConfig}
+            onUploadClothing={handleUploadClothing}
+            onUploadGlb={handleUploadGlb}
+            onClearGlb={handleClearGlb}
+            onResetAvatar={handleResetAvatar}
+            onJoinRoom={(roomId) => connectMultiplayer(roomId)}
+            onRefreshRooms={refreshRoomsAndFriends}
+            onSendChat={handleSendChat}
+            onSendEmote={handleSendEmote}
+            onSendPing={handleSendPing}
+            onSendOversizedUnreliableTest={handleSendOversizedUnreliableTest}
+            onSendForgedTeleport={handleSendForgedTeleport}
+            onRefreshEconomy={() => void refreshEconomy()}
+            onBuyAsset={handleBuyAsset}
+            onBuyResale={handleBuyResale}
+            onListResale={handleListResale}
+            onEquipAsset={handleEquipAsset}
+            onCheckPass={handleCheckPass}
+            onSelectCreator={handleSelectCreator}
+            onRunEscrowRelease={handleRunEscrowRelease}
+            onPlayGame={handlePlayGame}
+            onOpenGameDetail={handleOpenGameDetail}
+            onRefreshHubFeed={(opts) => void refreshHubFeed(opts)}
+            onReturnToHub={handleReturnToHub}
+            onOpenStudio={handleOpenStudio}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }

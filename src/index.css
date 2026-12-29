@@ -1,8 +1,10 @@
 @import "tailwindcss";
+@import "./styles/tokens.css";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Rubik", "IBM Plex Sans Arabic", sans-serif;
-  --font-sans: "IBM Plex Sans Arabic", "Rubik", sans-serif;
+  --font-display: "IBM Plex Sans Arabic", "Inter", sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", "Inter", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
@@ -11,15 +13,17 @@
   body,
   #root {
     width: 100%;
-    height: 100%;
+    min-height: 100%;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    background-color: #102033;
-    color: #f4f7fb;
-    font-family: var(--font-sans);
+    overflow-x: hidden;
+    background-color: #F6F7FA;
+    background-color: var(--cb-canvas);
+    color: #13141A;
+    color: var(--cb-text-primary);
+    font-family: var(--cb-font-sans, "IBM Plex Sans Arabic", "Inter", sans-serif);
     -webkit-font-smoothing: antialiased;
-    overscroll-behavior: none;
+    overscroll-behavior-y: none;
   }
 
   button {

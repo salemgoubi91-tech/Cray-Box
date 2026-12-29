@@ -1,0 +1,85 @@
+{
+  "name": "CRAY BOX Design System",
+  "version": "1.0.0",
+  "modes": {
+    "light": {
+      "canvas": "#F6F7FA",
+      "navigation": "#FFFFFF",
+      "surface": "#FFFFFF",
+      "subtle": "#EFF1F5",
+      "border": "#E3E6ED",
+      "text": {
+        "primary": "#13141A",
+        "secondary": "#4A5060",
+        "muted": "#747B8C"
+      },
+      "link": "#0097B2",
+      "secondaryAccent": "#00A8C6",
+      "focusRing": "#00A8C6",
+      "logoFrame": "#13141A"
+    },
+    "dark": {
+      "canvas": "#13141A",
+      "navigation": "#171921",
+      "surface": "#1D202A",
+      "subtle": "#242834",
+      "border": "#2B2F3D",
+      "text": {
+        "primary": "#FFFFFF",
+        "secondary": "#AEB4C4",
+        "muted": "#7C8396"
+      },
+      "link": "#00C8E6",
+      "secondaryAccent": "#00E5FF",
+      "focusRing": "#00E5FF",
+      "logoFrame": "#171921"
+    }
+  },
+  "brand": {
+    "primaryAction": {
+      "default": "#FF3B5C",
+      "hover": "#EA3150",
+      "pressed": "#D42845",
+      "text": "#FFFFFF"
+    }
+  },
+  "semantic": {
+    "success": "#1F9D63",
+    "warning": "#D9820B",
+    "error": "#D9363E",
+    "info": "#2B7BB9"
+  },
+  "typography": {
+    "fonts": {
+      "ar": "IBM Plex Sans Arabic",
+      "en": "Inter",
+      "mono": "IBM Plex Mono"
+    },
+    "scale": {
+      "display-md": { "size": "36px", "lineHeight": "46px", "weight": 700 },
+      "heading-lg": { "size": "24px", "lineHeight": "32px", "weight": 700 },
+      "heading-md": { "size": "20px", "lineHeight": "28px", "weight": 600 },
+      "heading-sm": { "size": "16px", "lineHeight": "24px", "weight": 600 },
+      "body-md": { "size": "16px", "lineHeight": "24px", "weight": 400 },
+      "body-sm": { "size": "14px", "lineHeight": "20px", "weight": 400 },
+      "button-md": { "size": "15px", "lineHeight": "15px", "weight": 600 },
+      "label-md": { "size": "12px", "lineHeight": "16px", "weight": 500 },
+      "caption": { "size": "11px", "lineHeight": "16px", "weight": 400 }
+    }
+  },
+  "radii": {
+    "sm": "6px",
+    "md": "8px",
+    "lg": "12px",
+    "full": "9999px"
+  },
+  "spacing": [4, 8, 12, 16, 20, 24, 32],
+  "shadows": {
+    "popover": "0 4px 16px rgba(19, 20, 26, 0.06)"
+  },
+  "zIndex": {
+    "hud": "1-10",
+    "panels": "20-40",
+    "modals": "100+"
+  }
+}

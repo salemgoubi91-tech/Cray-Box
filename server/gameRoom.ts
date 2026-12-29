@@ -42,6 +42,9 @@ interface ConnectedPlayer {
   grounded: boolean;
   running: boolean;
   airTime: number;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  jumpHeld: boolean;
   lastSeq: number;
   violationCount: number;
   lastCorrectionMs: number;
@@ -192,6 +195,9 @@ export class GameRoom {
       grounded: true,
       running: false,
       airTime: 0,
+      coyoteTimer: 0.12,
+      jumpBufferTimer: 0,
+      jumpHeld: false,
       lastSeq: 0,
       violationCount: 0,
       lastCorrectionMs: 0,
@@ -307,6 +313,9 @@ export class GameRoom {
         player.vz = 0;
         player.grounded = true;
         player.airTime = 0;
+        player.coyoteTimer = 0.12;
+        player.jumpBufferTimer = 0;
+        player.jumpHeld = false;
         this.physics.teleportPlayer(player.id, spawn);
         sendJson(player.ws, {
           type: 'correction',
@@ -352,24 +361,9 @@ export class GameRoom {
     player.lastSeq = msg.seq;
 
     const dt = Math.max(0.01, Math.min(0.2, msg.dt));
-    const speed = msg.running ? DEFAULT_MOVEMENT_LIMITS.runSpeed : DEFAULT_MOVEMENT_LIMITS.walkSpeed;
     const moveMag = Math.hypot(msg.moveX, msg.moveZ);
     const nx = moveMag > 1 ? msg.moveX / moveMag : msg.moveX;
     const nz = moveMag > 1 ? msg.moveZ / moveMag : msg.moveZ;
-
-    const desiredVx = nx * speed;
-    const desiredVz = nz * speed;
-
-    let jumpedThisTick = false;
-    let nextVy = player.vy;
-    if (msg.jump && player.grounded) {
-      nextVy = DEFAULT_MOVEMENT_LIMITS.jumpSpeed;
-      jumpedThisTick = true;
-    } else if (player.grounded && nextVy <= 0) {
-      nextVy = -1.8;
-    } else {
-      nextVy = Math.max(-38, nextVy - this.physics.gravity * dt);
-    }
 
     const prevSnapshot = {
       pos: { ...player.pos },
@@ -378,13 +372,47 @@ export class GameRoom {
       airTime: player.airTime,
     };
 
-    // Simulate candidate step on server Rapier3D physics world
-    const stepped = this.physics.movePlayer(
-      player.id,
-      desiredVx * dt,
-      nextVy * dt,
-      desiredVz * dt,
-    );
+    const jumpJustPressed = msg.jump && !player.jumpHeld;
+    if (jumpJustPressed) {
+      player.jumpBufferTimer = 0.14;
+    } else {
+      player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+    }
+    player.coyoteTimer = player.grounded ? 0.12 : Math.max(0, player.coyoteTimer - dt);
+
+    const jumpedThisTick =
+      (player.jumpBufferTimer > 0 || (msg.jump && player.grounded)) &&
+      (player.grounded || player.coyoteTimer > 0) &&
+      msg.claimedPos.y > prevSnapshot.pos.y - 0.05;
+
+    if (jumpedThisTick) {
+      player.jumpBufferTimer = 0;
+      player.coyoteTimer = 0;
+    }
+
+    const claimDx = Number.isFinite(msg.claimedPos.x) ? msg.claimedPos.x - prevSnapshot.pos.x : 0;
+    const claimDy = Number.isFinite(msg.claimedPos.y) ? msg.claimedPos.y - prevSnapshot.pos.y : 0;
+    const claimDz = Number.isFinite(msg.claimedPos.z) ? msg.claimedPos.z - prevSnapshot.pos.z : 0;
+    const claimDist = Math.hypot(claimDx, claimDy, claimDz);
+
+    // Sweep claimed displacement through static Rapier world in short slices so thin walls cannot be tunneled.
+    // Skip excessive slices on obvious teleport spikes (which validatePlayerMovement rejects immediately).
+    const maxStepCap =
+      DEFAULT_MOVEMENT_LIMITS.runSpeed * DEFAULT_MOVEMENT_LIMITS.speedToleranceFactor * dt +
+      DEFAULT_MOVEMENT_LIMITS.teleportThresholdBase;
+    let stepped = {
+      feetPosition: { ...prevSnapshot.pos },
+      grounded: player.grounded,
+    };
+    if (claimDist <= maxStepCap + 0.5) {
+      const sliceCount = Math.min(6, Math.max(1, Math.ceil(claimDist / 0.45)));
+      const sDx = claimDx / sliceCount;
+      const sDy = claimDy / sliceCount;
+      const sDz = claimDz / sliceCount;
+      for (let s = 0; s < sliceCount; s++) {
+        stepped = this.physics.movePlayer(player.id, sDx, sDy, sDz);
+      }
+    }
 
     const validation = validatePlayerMovement({
       prev: prevSnapshot,
@@ -397,6 +425,7 @@ export class GameRoom {
 
     player.yaw = msg.yaw;
     player.running = msg.running && moveMag > 0.05;
+    player.jumpHeld = msg.jump;
 
     if (!validation.valid) {
       player.violationCount += 1;
@@ -411,12 +440,15 @@ export class GameRoom {
         player.vz = 0;
         player.grounded = true;
         player.airTime = 0;
+        player.coyoteTimer = 0.12;
+        player.jumpBufferTimer = 0;
       } else {
         this.physics.teleportPlayer(player.id, prevSnapshot.pos);
         player.pos = { ...prevSnapshot.pos };
         player.vx = 0;
         player.vy = Math.min(0, player.vy);
         player.vz = 0;
+        player.jumpBufferTimer = 0;
       }
 
       sendJson(player.ws, {
@@ -433,13 +465,20 @@ export class GameRoom {
       return;
     }
 
-    // Validated movement: accept smooth client position inside Rapier envelope
+    // Validated movement: accept authoritative Rapier-swept position
     player.pos = { ...stepped.feetPosition };
     player.vx = (player.pos.x - prevSnapshot.pos.x) / dt;
-    player.vy = stepped.grounded && !jumpedThisTick ? 0 : nextVy;
+    player.vy = stepped.grounded && !jumpedThisTick
+      ? 0
+      : jumpedThisTick
+        ? DEFAULT_MOVEMENT_LIMITS.jumpSpeed
+        : Math.max(-38, (player.pos.y - prevSnapshot.pos.y) / dt);
     player.vz = (player.pos.z - prevSnapshot.pos.z) / dt;
     player.grounded = stepped.grounded;
     player.airTime = stepped.grounded ? 0 : player.airTime + dt;
+    if (stepped.grounded) {
+      player.coyoteTimer = 0.12;
+    }
     player.pendingMoveX = nx;
     player.pendingMoveZ = nz;
     player.pendingJump = false;

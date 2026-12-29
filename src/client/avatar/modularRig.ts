@@ -712,21 +712,27 @@ export class ModularAvatar {
       return;
     }
 
+    const animBlend = 1 - Math.exp(-24 * dt);
+    const bobBlend = 1 - Math.exp(-20 * dt);
+
     if (mode === 'run') {
       const speedRef = previewAnim ? 15.5 : horizontalSpeed;
       this.walkPhase += dt * (speedRef * 0.92);
       const swing = Math.sin(this.walkPhase) * 0.95;
-      j.leftHip.rotation.x = swing;
-      j.rightHip.rotation.x = -swing;
-      j.leftShoulder.rotation.x = -swing * 0.9;
-      j.rightShoulder.rotation.x = swing * 0.9;
-      if (j.leftKnee) j.leftKnee.rotation.x = Math.max(0, -Math.sin(this.walkPhase)) * 0.95;
-      if (j.rightKnee) j.rightKnee.rotation.x = Math.max(0, Math.sin(this.walkPhase)) * 0.95;
-      if (j.leftElbow) j.leftElbow.rotation.x = -0.82;
-      if (j.rightElbow) j.rightElbow.rotation.x = -0.82;
+      const targetLeftKnee = Math.max(0, -Math.sin(this.walkPhase)) * 0.95;
+      const targetRightKnee = Math.max(0, Math.sin(this.walkPhase)) * 0.95;
+      j.leftHip.rotation.x += (swing - j.leftHip.rotation.x) * animBlend;
+      j.rightHip.rotation.x += (-swing - j.rightHip.rotation.x) * animBlend;
+      j.leftShoulder.rotation.x += (-swing * 0.9 - j.leftShoulder.rotation.x) * animBlend;
+      j.rightShoulder.rotation.x += (swing * 0.9 - j.rightShoulder.rotation.x) * animBlend;
+      if (j.leftKnee) j.leftKnee.rotation.x += (targetLeftKnee - j.leftKnee.rotation.x) * animBlend;
+      if (j.rightKnee) j.rightKnee.rotation.x += (targetRightKnee - j.rightKnee.rotation.x) * animBlend;
+      if (j.leftElbow) j.leftElbow.rotation.x += (-0.82 - j.leftElbow.rotation.x) * animBlend;
+      if (j.rightElbow) j.rightElbow.rotation.x += (-0.82 - j.rightElbow.rotation.x) * animBlend;
       j.waist.rotation.x += (0.16 - j.waist.rotation.x) * k;
-      this.bodyGroup.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.13;
-      j.neck.rotation.x = Math.sin(this.walkPhase * 2) * 0.04;
+      const targetBob = Math.abs(Math.sin(this.walkPhase)) * 0.11;
+      this.bodyGroup.position.y += (targetBob - this.bodyGroup.position.y) * bobBlend;
+      j.neck.rotation.x += (Math.sin(this.walkPhase * 2) * 0.04 - j.neck.rotation.x) * animBlend;
       return;
     }
 
@@ -735,17 +741,20 @@ export class ModularAvatar {
       this.walkPhase += dt * (speedRef * 1.12);
       const stride = Math.min(1, speedRef / 9.5);
       const swing = Math.sin(this.walkPhase) * 0.68 * stride;
-      j.leftHip.rotation.x = swing;
-      j.rightHip.rotation.x = -swing;
-      j.leftShoulder.rotation.x = -swing * 0.8;
-      j.rightShoulder.rotation.x = swing * 0.8;
-      if (j.leftKnee) j.leftKnee.rotation.x = Math.max(0, -Math.sin(this.walkPhase)) * 0.52 * stride;
-      if (j.rightKnee) j.rightKnee.rotation.x = Math.max(0, Math.sin(this.walkPhase)) * 0.52 * stride;
-      if (j.leftElbow) j.leftElbow.rotation.x = -0.25 * stride;
-      if (j.rightElbow) j.rightElbow.rotation.x = -0.25 * stride;
+      const targetLeftKnee = Math.max(0, -Math.sin(this.walkPhase)) * 0.52 * stride;
+      const targetRightKnee = Math.max(0, Math.sin(this.walkPhase)) * 0.52 * stride;
+      j.leftHip.rotation.x += (swing - j.leftHip.rotation.x) * animBlend;
+      j.rightHip.rotation.x += (-swing - j.rightHip.rotation.x) * animBlend;
+      j.leftShoulder.rotation.x += (-swing * 0.8 - j.leftShoulder.rotation.x) * animBlend;
+      j.rightShoulder.rotation.x += (swing * 0.8 - j.rightShoulder.rotation.x) * animBlend;
+      if (j.leftKnee) j.leftKnee.rotation.x += (targetLeftKnee - j.leftKnee.rotation.x) * animBlend;
+      if (j.rightKnee) j.rightKnee.rotation.x += (targetRightKnee - j.rightKnee.rotation.x) * animBlend;
+      if (j.leftElbow) j.leftElbow.rotation.x += (-0.25 * stride - j.leftElbow.rotation.x) * animBlend;
+      if (j.rightElbow) j.rightElbow.rotation.x += (-0.25 * stride - j.rightElbow.rotation.x) * animBlend;
       j.waist.rotation.x += (0.04 * stride - j.waist.rotation.x) * k;
-      this.bodyGroup.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.06 * stride;
-      j.neck.rotation.x = Math.sin(this.walkPhase * 2) * 0.025 * stride;
+      const targetBob = Math.abs(Math.sin(this.walkPhase)) * 0.055 * stride;
+      this.bodyGroup.position.y += (targetBob - this.bodyGroup.position.y) * bobBlend;
+      j.neck.rotation.x += (Math.sin(this.walkPhase * 2) * 0.025 * stride - j.neck.rotation.x) * animBlend;
       return;
     }
 

@@ -110,9 +110,10 @@ export function validatePlayerMovement(input: MovementValidationInput): Movement
     };
   }
 
-  // 2. Horizontal speed hack check (respects brief sprint transitions)
+  // 2. Horizontal speed hack check (respects brief sprint transitions & minor Rapier seam drift)
   const maxAllowedSpeed = limits.runSpeed * limits.speedToleranceFactor;
-  if (horizontalSpeed > maxAllowedSpeed && horizDist > 0.65) {
+  const maxAllowedHoriz = maxAllowedSpeed * safeDt + 0.45;
+  if (horizDist > maxAllowedHoriz && horizDist > 0.65) {
     return {
       valid: false,
       violation: 'speed',

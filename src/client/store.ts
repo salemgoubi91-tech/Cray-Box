@@ -370,7 +370,15 @@ export const useClientStore = create<ClientStoreState>((set) => ({
       economyNotice: showStoreDrawer ? s.economyNotice : null,
     })),
   setSceneNotice: (sceneNotice) => set({ sceneNotice }),
-  setPlayerCoords: (playerCoords) => set({ playerCoords }),
+  setPlayerCoords: (playerCoords) =>
+    set((s) =>
+      s.playerCoords.x === playerCoords.x &&
+      s.playerCoords.y === playerCoords.y &&
+      s.playerCoords.z === playerCoords.z &&
+      s.playerCoords.grounded === playerCoords.grounded
+        ? s
+        : { playerCoords },
+    ),
 
   setAvatar: (avatar) => set({ avatar: structuredClone(avatar) }),
   updateAvatar: (updater) =>

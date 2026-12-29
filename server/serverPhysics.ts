@@ -99,7 +99,7 @@ export class ServerPhysicsWorld {
           RAPIER.ColliderDesc.cuboid(node.size.x / 2, node.size.y / 2, node.size.z / 2),
           body,
         );
-      } else if (node.className === 'Part' && node.anchored && node.canCollide) {
+      } else if (node.className === 'Part' && node.canCollide && node.anchored) {
         const body = this.world.createRigidBody(
           RAPIER.RigidBodyDesc.fixed()
             .setTranslation(node.position.x, node.position.y, node.position.z)
@@ -134,6 +134,8 @@ export class ServerPhysicsWorld {
     controller.enableSnapToGround(0.32);
     controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((55 * Math.PI) / 180);
+    controller.setApplyImpulsesToDynamicBodies(true);
+    controller.setCharacterMass(65);
 
     this.players.set(playerId, { body, collider, controller });
     return pos;
@@ -166,6 +168,7 @@ export class ServerPhysicsWorld {
     const nextZ = t.z + corrected.z;
     entry.body.setNextKinematicTranslation({ x: nextX, y: nextY, z: nextZ });
     entry.body.setTranslation({ x: nextX, y: nextY, z: nextZ }, true);
+    this.world.propagateModifiedBodyPositionsToColliders();
 
     return {
       feetPosition: { x: nextX, y: nextY - FEET_TO_CENTER, z: nextZ },
@@ -179,6 +182,7 @@ export class ServerPhysicsWorld {
     const target = { x: feetPos.x, y: feetPos.y + FEET_TO_CENTER, z: feetPos.z };
     entry.body.setTranslation(target, true);
     entry.body.setNextKinematicTranslation(target);
+    this.world.propagateModifiedBodyPositionsToColliders();
   }
 
   public step(dt: number): void {

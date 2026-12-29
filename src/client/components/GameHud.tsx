@@ -18,8 +18,11 @@ import {
 import { AccountSocialDrawer } from '../../hub/AccountSocialDrawer';
 import { HubShell } from '../../hub/HubShell';
 import { MarketplaceDrawer } from '../../hub/MarketplaceDrawer';
-import { StudioShell } from '../../studio/StudioShell';
 import type { CatalogAsset } from '../../shared/economySchemas';
+
+const StudioShell = React.lazy(() =>
+  import('../../studio/StudioShell').then((m) => ({ default: m.StudioShell })),
+);
 import type { GameDetailResponse, GameGenre, GameSortMode } from '../../shared/hubSchemas';
 import { AvatarAttachmentSlot, AvatarConfig } from '../avatar/schema';
 import { useClientStore } from '../store';
@@ -191,12 +194,20 @@ export function GameHud({
   return (
     <>
       {appState === 'studio' ? (
-        <StudioShell
-          onExitToHub={onReturnToHub}
-          onPlayPublishedGame={(gameId) => {
-            void onPlayGame(gameId);
-          }}
-        />
+        <React.Suspense
+          fallback={
+            <div className="fixed inset-0 flex items-center justify-center bg-[#102033] text-sm font-semibold text-[#f4f7fb]">
+              جاري تحميل الاستوديو…
+            </div>
+          }
+        >
+          <StudioShell
+            onExitToHub={onReturnToHub}
+            onPlayPublishedGame={(gameId) => {
+              void onPlayGame(gameId);
+            }}
+          />
+        </React.Suspense>
       ) : appState === 'title' ? (
         <HubShell
           onPlayGame={onPlayGame}

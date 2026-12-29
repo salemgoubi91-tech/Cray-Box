@@ -120,7 +120,12 @@ export class WorldEngine {
   private remoteVisuals = new Map<string, RemotePlayerVisual>();
   private pingMarkers: Array<{ mesh: THREE.Mesh; ttl: number }> = [];
   private disposableResources: Array<{ dispose: () => void }> = [];
-  private mpSendTimer = 0;
+  private static readonly FIXED_DT = 1 / 60;
+  private mpAccumDt = 0;
+  private mpAccumDx = 0;
+  private mpAccumDz = 0;
+  private mpLatchedJump = false;
+  private mpLastRunning = false;
   private onLocalInputSample:
     | ((sample: {
         moveX: number;
@@ -163,14 +168,22 @@ export class WorldEngine {
     grounded: true,
   };
   private wasGrounded = true;
+  private airVisualTimer = 0;
+  private jumpedThisFrame = false;
+  private stepSmoothOffsetY = 0;
 
   // Character & Camera state
+  private currCharPos: Vec3 = { x: 0, y: 0.5, z: 10 };
+  private renderCharPos: Vec3 = { x: 0, y: 0.5, z: 10 };
+  private lastMoveVec: { x: number; z: number } = { x: 0, z: 0 };
   private characterYaw = 0;
   private orbitYaw = 0;
   private orbitPitch = 0.34;
   private orbitDistance = 9.5;
+  private smoothCamPullDist = 9.5;
   private smoothCamPos = new THREE.Vector3(0, 5, 19);
   private smoothLookAt = new THREE.Vector3(0, 1.8, 10);
+  private editorCamBlend = 0;
 
   // Pointer drag state (orbit camera on desktop & touch fallback)
   private draggingOrbit = false;
@@ -557,6 +570,15 @@ export class WorldEngine {
       grounded: true,
     };
     this.wasGrounded = true;
+    this.airVisualTimer = 0;
+    this.jumpedThisFrame = false;
+    this.stepSmoothOffsetY = 0;
+    this.mpAccumDt = 0;
+    this.mpAccumDx = 0;
+    this.mpAccumDz = 0;
+    this.mpLatchedJump = false;
+    this.currCharPos = { ...this.spawnPosition };
+    this.renderCharPos = { ...this.spawnPosition };
     this.characterYaw = this.spawnFacingYaw;
     this.orbitYaw = this.spawnFacingYaw;
     this.character.root.position.set(
@@ -659,14 +681,38 @@ export class WorldEngine {
 
   public applyServerCorrection(x: number, y: number, z: number, vy: number, grounded: boolean): void {
     const target: Vec3 = { x, y, z };
+    const dist = Math.hypot(
+      x - this.currCharPos.x,
+      y - this.currCharPos.y,
+      z - this.currCharPos.z,
+    );
+    if (dist < 0.05) {
+      return;
+    }
+    const prevVisualY = this.currCharPos.y + this.stepSmoothOffsetY;
     this.physics?.teleportCharacter(target);
-    this.character.root.position.set(x, y, z);
+    this.currCharPos = { ...target };
+    this.renderCharPos = { ...target };
+    if (dist <= 1.2) {
+      this.stepSmoothOffsetY = Math.max(-0.6, Math.min(0.6, prevVisualY - y));
+    } else {
+      this.stepSmoothOffsetY = 0;
+    }
+    this.character.root.position.set(x, y + this.stepSmoothOffsetY, z);
     this.jumpState = {
       ...this.jumpState,
       verticalVelocity: vy,
       grounded,
     };
     this.wasGrounded = grounded;
+    if (grounded) this.airVisualTimer = 0;
+    this.mpAccumDt = 0;
+    this.mpAccumDx = 0;
+    this.mpAccumDz = 0;
+    this.mpLatchedJump = false;
+    if (dist > 3.0) {
+      this.snapCameraNearCharacter();
+    }
   }
 
   public upsertRemotePlayer(opts: {
@@ -806,8 +852,13 @@ export class WorldEngine {
     this.orbitPitch = clampOrbitPitch(this.orbitPitch + dy * sens);
   }
 
+  public applyCameraZoomDelta(delta: number): void {
+    this.orbitDistance = clampOrbitDistance(this.orbitDistance + delta);
+  }
+
   private snapCameraNearCharacter(): void {
     const feet = this.physics?.getCharacterFeetPosition() ?? this.spawnPosition;
+    this.smoothCamPullDist = this.orbitDistance;
     this.smoothLookAt.set(feet.x, feet.y + 1.8, feet.z);
     const cosP = Math.cos(this.orbitPitch);
     this.smoothCamPos.set(
@@ -1060,6 +1111,130 @@ export class WorldEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  private flushMpInputSample(
+    running: boolean,
+    activeSpeed: number,
+  ): void {
+    if (!this.onLocalInputSample || this.mpAccumDt < 0.01) return;
+    const sampleDt = Math.min(0.15, this.mpAccumDt);
+    const speedNorm = Math.max(1, activeSpeed);
+    const avgVx = this.mpAccumDx / this.mpAccumDt;
+    const avgVz = this.mpAccumDz / this.mpAccumDt;
+    this.onLocalInputSample({
+      moveX: Math.max(-1, Math.min(1, avgVx / speedNorm)),
+      moveZ: Math.max(-1, Math.min(1, avgVz / speedNorm)),
+      yaw: this.characterYaw,
+      jump: this.mpLatchedJump || this.input.jumpHeld,
+      running,
+      dt: sampleDt,
+      claimedPos: {
+        x: this.currCharPos.x,
+        y: this.currCharPos.y,
+        z: this.currCharPos.z,
+      },
+    });
+    this.mpAccumDt = 0;
+    this.mpAccumDx = 0;
+    this.mpAccumDz = 0;
+    this.mpLatchedJump = false;
+  }
+
+  private stepPhysicsSlice(sliceDt: number): void {
+    const physics = this.physics;
+    if (!physics) return;
+
+    const storeState = useClientStore.getState();
+    const moveConfig = {
+      ...DEFAULT_MOVEMENT_CONFIG,
+      gravity: this.model.environment.gravity,
+    };
+    const prevSpeed = this.mpLastRunning ? 16.0 : moveConfig.walkSpeed;
+    if (storeState.isRunning !== this.mpLastRunning && this.mpAccumDt >= 0.01) {
+      this.flushMpInputSample(this.mpLastRunning, prevSpeed);
+    }
+    this.mpLastRunning = storeState.isRunning;
+
+    const activeSpeed = storeState.isRunning ? 16.0 : moveConfig.walkSpeed;
+    const moveVec =
+      storeState.showAvatarEditor || storeState.showMultiplayerDrawer || storeState.showAccountDrawer
+        ? { x: 0, z: 0 }
+        : computeCameraRelativeMove(this.input, this.orbitYaw, activeSpeed);
+    this.lastMoveVec = moveVec;
+
+    const wasAscending = this.jumpState.verticalVelocity > 0;
+    const jumpReleasedThisStep = this.jumpJustReleased;
+    const jumpOut = stepJumpVertical(
+      this.jumpState,
+      this.jumpJustPressed,
+      this.jumpJustReleased,
+      this.input.jumpHeld,
+      sliceDt,
+      moveConfig,
+    );
+    this.jumpJustPressed = false;
+    this.jumpJustReleased = false;
+    const jumpCutHappened =
+      jumpReleasedThisStep && wasAscending && !this.input.jumpHeld && !jumpOut.jumped;
+
+    if (jumpOut.jumped) {
+      this.jumpedThisFrame = true;
+      this.airVisualTimer = 0.1;
+      this.character.triggerJumpSquash();
+      this.audio.playJump();
+    }
+
+    const moveResult = physics.moveCharacter(
+      moveVec.x * sliceDt,
+      jumpOut.next.verticalVelocity * sliceDt,
+      moveVec.z * sliceDt,
+    );
+
+    physics.step(sliceDt);
+
+    const prevVy = this.jumpState.verticalVelocity;
+    this.jumpState = {
+      ...jumpOut.next,
+      grounded: moveResult.grounded,
+    };
+
+    if (moveResult.grounded) {
+      if (!this.wasGrounded && (this.airVisualTimer >= 0.085 || Math.abs(prevVy) > 4.2)) {
+        const impact = Math.abs(prevVy);
+        this.character.triggerLandSquash(impact);
+        this.audio.playLand(impact);
+      }
+      this.airVisualTimer = 0;
+    } else {
+      this.airVisualTimer += sliceDt;
+    }
+    this.wasGrounded = moveResult.grounded;
+
+    const currentFeet = physics.getCharacterFeetPosition();
+    this.currCharPos = { ...currentFeet };
+
+    // Out-of-bounds respawn guard
+    if (currentFeet.y < -20) {
+      this.resetCharacterToSpawn(true);
+      return;
+    }
+
+    if (this.onLocalInputSample) {
+      this.mpAccumDt += sliceDt;
+      this.mpAccumDx += moveVec.x * sliceDt;
+      this.mpAccumDz += moveVec.z * sliceDt;
+      if (jumpOut.jumped) {
+        this.mpLatchedJump = true;
+      }
+      if (
+        this.mpAccumDt >= 0.05 - 1e-4 ||
+        jumpOut.jumped ||
+        (jumpCutHappened && this.mpAccumDt >= 0.01)
+      ) {
+        this.flushMpInputSample(storeState.isRunning, activeSpeed);
+      }
+    }
+  }
+
   private stepSimulation(dt: number): void {
     const physics = this.physics;
     if (!physics) return;
@@ -1082,41 +1257,38 @@ export class WorldEngine {
       return;
     }
 
-    // Playing state — advance physics & character controller
-    const storeState = useClientStore.getState();
-    const moveConfig = {
-      ...DEFAULT_MOVEMENT_CONFIG,
-      gravity: this.model.environment.gravity,
-    };
-    const activeSpeed = storeState.isRunning ? 16.0 : moveConfig.walkSpeed;
+    // Playing state — advance physics on exact frame dt (sub-stepping only when dt > ~1/60s)
+    // to eliminate 60 Hz VSync 0/1/2 step sawtooth aliasing while keeping Rapier stable.
+    const frameStartFeetY = this.currCharPos.y;
+    const wasGroundedAtStart = this.jumpState.grounded;
+    this.jumpedThisFrame = false;
 
-    const moveVec =
-      storeState.showAvatarEditor || storeState.showMultiplayerDrawer || storeState.showAccountDrawer
-        ? { x: 0, z: 0 }
-        : computeCameraRelativeMove(this.input, this.orbitYaw, activeSpeed);
-    const jumpOut = stepJumpVertical(
-      this.jumpState,
-      this.jumpJustPressed,
-      this.jumpJustReleased,
-      this.input.jumpHeld,
-      dt,
-      moveConfig,
-    );
-    this.jumpJustPressed = false;
-    this.jumpJustReleased = false;
-
-    if (jumpOut.jumped) {
-      this.character.triggerJumpSquash();
-      this.audio.playJump();
+    const subSteps =
+      dt <= WorldEngine.FIXED_DT + 0.0025
+        ? 1
+        : Math.min(4, Math.ceil(dt / WorldEngine.FIXED_DT));
+    const sliceDt = dt / subSteps;
+    for (let i = 0; i < subSteps; i++) {
+      this.stepPhysicsSlice(sliceDt);
     }
 
-    const moveResult = physics.moveCharacter(
-      moveVec.x * dt,
-      jumpOut.next.verticalVelocity * dt,
-      moveVec.z * dt,
-    );
+    // Smooth sudden grounded autostep / snapToGround height pops (e.g. spawn pad / steps)
+    if (wasGroundedAtStart && this.jumpState.grounded && !this.jumpedThisFrame) {
+      const stepDeltaY = this.currCharPos.y - frameStartFeetY;
+      if (Math.abs(stepDeltaY) > 0.02 && Math.abs(stepDeltaY) < 0.65) {
+        this.stepSmoothOffsetY = Math.max(-0.55, Math.min(0.55, this.stepSmoothOffsetY - stepDeltaY));
+      }
+    }
+    this.stepSmoothOffsetY *= Math.exp(-22 * dt);
+    if (Math.abs(this.stepSmoothOffsetY) < 0.0005) {
+      this.stepSmoothOffsetY = 0;
+    }
 
-    physics.step(dt);
+    this.renderCharPos = {
+      x: this.currCharPos.x,
+      y: this.currCharPos.y + this.stepSmoothOffsetY,
+      z: this.currCharPos.z,
+    };
 
     // Sync dynamic physics props (crates & balls) + their ground contact shadows
     for (const binding of physics.dynamicBindings) {
@@ -1137,54 +1309,38 @@ export class WorldEngine {
       }
     }
 
-    const prevVy = this.jumpState.verticalVelocity;
-    this.jumpState = {
-      ...jumpOut.next,
-      grounded: moveResult.grounded,
-    };
-
-    if (!this.wasGrounded && moveResult.grounded) {
-      const impact = Math.abs(prevVy);
-      this.character.triggerLandSquash(impact);
-      this.audio.playLand(impact);
-    }
-    this.wasGrounded = moveResult.grounded;
-
-    // Out-of-bounds respawn guard
-    const feet = moveResult.feetPosition;
-    if (feet.y < -20) {
-      this.resetCharacterToSpawn(true);
-    }
-
-    // Update character transform & smooth facing
-    const currentFeet = physics.getCharacterFeetPosition();
+    const storeState = useClientStore.getState();
+    const currentFeet = this.renderCharPos;
     this.character.root.position.set(currentFeet.x, currentFeet.y, currentFeet.z);
 
     const targetYaw = computeTargetFacingYaw(
       this.shiftLock,
       this.orbitYaw,
-      moveVec,
+      this.lastMoveVec,
       this.characterYaw,
     );
     const yawDiff = shortestAngleDelta(this.characterYaw, targetYaw);
     this.characterYaw += yawDiff * (1 - Math.exp(-14 * dt));
     this.character.root.rotation.y = this.characterYaw;
 
-    const horizSpeed = Math.hypot(moveVec.x, moveVec.z);
+    const horizSpeed = Math.hypot(this.lastMoveVec.x, this.lastMoveVec.z);
+    // Debounce 1-2 frame grounded flickers over curbs/steps so run animation never stutters into jump
+    const animGrounded =
+      this.jumpState.grounded || (this.airVisualTimer < 0.085 && this.jumpState.verticalVelocity <= 0.5);
     this.character.updateAnimation(
       dt,
       horizSpeed,
-      this.jumpState.grounded,
+      animGrounded,
       this.jumpState.verticalVelocity,
       this.elapsed,
       storeState.showAvatarEditor ? storeState.avatarPreviewAnim : null,
     );
 
     // Grounded contact shadow follows surface beneath player
-    const groundDist = physics.castGroundDistance(currentFeet, 10);
+    const groundDist = physics.castGroundDistance(this.currCharPos, 10);
     if (groundDist !== null) {
       this.contactShadowMesh.visible = true;
-      const groundY = currentFeet.y - groundDist + 0.025;
+      const groundY = this.currCharPos.y - groundDist + 0.025;
       this.contactShadowMesh.position.set(currentFeet.x, groundY, currentFeet.z);
       const shrink = Math.max(0.45, 1 - groundDist * 0.08);
       this.contactShadowMesh.scale.setScalar(shrink);
@@ -1192,30 +1348,27 @@ export class WorldEngine {
       this.contactShadowMesh.visible = false;
     }
 
-    // Third-person orbit camera (or showcase framing when Avatar Editor is open)
+    // Third-person orbit camera (locked cleanly to character position to eliminate lag jitter)
     const isEditorOpen = storeState.showAvatarEditor;
+    const targetEditorBlend = isEditorOpen ? 1 : 0;
+    this.editorCamBlend += (targetEditorBlend - this.editorCamBlend) * (1 - Math.exp(-14 * dt));
     const isNarrow = this.container.clientWidth < 768;
     const avatarHeight = this.character.getTotalHeight();
     const camRightX = Math.cos(this.orbitYaw);
     const camRightZ = -Math.sin(this.orbitYaw);
 
-    if (isEditorOpen) {
-      // Push avatar left of the RTL right-side drawer on desktop, or cleanly above bottom sheet on mobile
-      const sideOffset = isNarrow ? 0 : 0.72;
-      const verticalOffset = isNarrow ? -1.15 : 0;
-      this._tmpCamTarget.set(
-        currentFeet.x + camRightX * sideOffset,
-        currentFeet.y + avatarHeight * 0.56 + verticalOffset,
-        currentFeet.z + camRightZ * sideOffset,
-      );
-    } else {
-      const sideOffset = this.shiftLock ? 1.15 : 0;
-      this._tmpCamTarget.set(
-        currentFeet.x + camRightX * sideOffset,
-        currentFeet.y + 1.95,
-        currentFeet.z + camRightZ * sideOffset,
-      );
-    }
+    const playSide = this.shiftLock ? 1.15 : 0;
+    const editorSide = isNarrow ? 0 : 0.72;
+    const sideOffset = playSide + (editorSide - playSide) * this.editorCamBlend;
+    const playTargetY = 1.95;
+    const editorTargetY = avatarHeight * 0.56 + (isNarrow ? -1.15 : 0);
+    const targetYOffset = playTargetY + (editorTargetY - playTargetY) * this.editorCamBlend;
+
+    this._tmpCamTarget.set(
+      currentFeet.x + camRightX * sideOffset,
+      currentFeet.y + targetYOffset,
+      currentFeet.z + camRightZ * sideOffset,
+    );
 
     const cosP = Math.cos(this.orbitPitch);
     const sinP = Math.sin(this.orbitPitch);
@@ -1233,14 +1386,15 @@ export class WorldEngine {
       { x: this._tmpRayDir.x, y: this._tmpRayDir.y, z: this._tmpRayDir.z },
       desiredDist,
     );
+    const pullRate = safeDist < this.smoothCamPullDist ? 26 : 9;
+    this.smoothCamPullDist += (safeDist - this.smoothCamPullDist) * (1 - Math.exp(-pullRate * dt));
 
-    this._tmpDesiredCam.copy(this._tmpCamTarget).addScaledVector(this._tmpRayDir, safeDist);
+    this._tmpDesiredCam.copy(this._tmpCamTarget).addScaledVector(this._tmpRayDir, this.smoothCamPullDist);
     // Keep camera slightly above ground terrain
     if (this._tmpDesiredCam.y < 0.85) this._tmpDesiredCam.y = 0.85;
 
-    const camDamp = 1 - Math.exp(-16 * dt);
-    this.smoothCamPos.lerp(this._tmpDesiredCam, camDamp);
-    this.smoothLookAt.lerp(this._tmpCamTarget, camDamp);
+    this.smoothLookAt.copy(this._tmpCamTarget);
+    this.smoothCamPos.copy(this._tmpDesiredCam);
 
     this.camera.position.copy(this.smoothCamPos);
     this._tmpVec.copy(this.smoothLookAt);
@@ -1270,37 +1424,14 @@ export class WorldEngine {
       }
     }
 
-    // Stream throttled movement input intents (~20 Hz) to authoritative multiplayer server
-    if (this.onLocalInputSample) {
-      this.mpSendTimer += dt;
-      if (this.mpSendTimer >= 0.05) {
-        const sampleDt = Math.min(0.15, this.mpSendTimer);
-        this.mpSendTimer = 0;
-        const speedNorm = Math.max(1, activeSpeed);
-        this.onLocalInputSample({
-          moveX: Math.max(-1, Math.min(1, moveVec.x / speedNorm)),
-          moveZ: Math.max(-1, Math.min(1, moveVec.z / speedNorm)),
-          yaw: this.characterYaw,
-          jump: jumpOut.jumped || this.input.jumpHeld,
-          running: storeState.isRunning,
-          dt: sampleDt,
-          claimedPos: {
-            x: currentFeet.x,
-            y: currentFeet.y,
-            z: currentFeet.z,
-          },
-        });
-      }
-    }
-
     // Throttle React HUD coordinate & avatar runtime sync (~8 Hz max)
     this.hudThrottleTimer += dt;
     if (this.hudThrottleTimer >= 0.125) {
       this.hudThrottleTimer = 0;
       storeState.setPlayerCoords({
-        x: Math.round(currentFeet.x * 10) / 10,
-        y: Math.round(currentFeet.y * 10) / 10,
-        z: Math.round(currentFeet.z * 10) / 10,
+        x: Math.round(this.currCharPos.x * 10) / 10,
+        y: Math.round(this.currCharPos.y * 10) / 10,
+        z: Math.round(this.currCharPos.z * 10) / 10,
         grounded: this.jumpState.grounded,
       });
       storeState.setAvatarRuntimeInfo(
