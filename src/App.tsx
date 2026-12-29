@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { QrCodeSvg } from './components/auth/QrCodeSvg';
 import { SecurityAndAgeModal } from './components/auth/SecurityAndAgeModal';
 import { AppShell, MoreMenuSection, ShellNavTab } from './components/shell/AppShell';
@@ -8,10 +7,7 @@ import { AppErrorBoundary } from './hub/AppErrorBoundary';
 import { I18nProvider, useI18n } from './i18n/I18nProvider';
 import { HomePage } from './pages/HomePage';
 import { useOnboardingStore } from './state/onboardingStore';
-import {
-  SEARCH_COMMUNITIES,
-  usePlatformCatalogStore,
-} from './state/platformCatalogStore';
+import { usePlatformCatalogStore } from './state/platformCatalogStore';
 import { ThemeProvider } from './theme/ThemeProvider';
 
 // Lazy-load heavy engines & secondary routes so mobile/initial boot stays fast and lightweight.
@@ -21,17 +17,11 @@ const GameViewport = lazy(() =>
 const AvatarMarketplacePage = lazy(() =>
   import('./pages/AvatarMarketplacePage').then((m) => ({ default: m.AvatarMarketplacePage })),
 );
-const CreatorHubPage = lazy(() =>
-  import('./pages/CreatorHubPage').then((m) => ({ default: m.CreatorHubPage })),
-);
 const DesignSystemPreview = lazy(() =>
   import('./pages/DesignSystemPreview').then((m) => ({ default: m.DesignSystemPreview })),
 );
 const DiscoveryPage = lazy(() =>
   import('./pages/DiscoveryPage').then((m) => ({ default: m.DiscoveryPage })),
-);
-const ExperienceDetailsPage = lazy(() =>
-  import('./pages/ExperienceDetailsPage').then((m) => ({ default: m.ExperienceDetailsPage })),
 );
 const LandingPage = lazy(() =>
   import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })),
@@ -75,13 +65,10 @@ function AppWorkspace() {
   const [mode, setMode] = useState<AppMode>(readInitialMode);
   const [activeTab, setActiveTab] = useState<ShellNavTab>('home');
   const [moreSection, setMoreSection] = useState<MoreMenuSection | null>('friends');
-  const [selectedExpId, setSelectedExpId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
 
   const { locale, t } = useI18n();
-  const experiences = usePlatformCatalogStore((s) => s.experiences);
-  const hasPlus = usePlatformCatalogStore((s) => s.hasPlus);
   const notifications = usePlatformCatalogStore((s) => s.notifications);
   const account = useOnboardingStore((s) => s.account);
 
@@ -113,7 +100,6 @@ function AppWorkspace() {
           onOpen3dViewport={() => setMode('engine')}
           onOpenStage1Preview={() => setMode('stage1')}
           onEnterPlatform={() => {
-            setSelectedExpId(null);
             setActiveTab('home');
             setMode('app');
           }}
@@ -122,9 +108,7 @@ function AppWorkspace() {
     );
   }
 
-  const selectedExperience = selectedExpId
-    ? experiences.find((item) => item.id === selectedExpId) ?? null
-    : null;
+  const displayHandle = account?.username || (locale === 'ar' ? 'زائر' : 'guest');
 
   const renderMoreContent = () => {
     const section = moreSection ?? 'friends';
@@ -151,26 +135,23 @@ function AppWorkspace() {
     }
     if (section === 'communities') {
       return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {SEARCH_COMMUNITIES.map((c) => (
-            <Card key={c.id} className="p-5 flex items-center justify-between gap-4 text-start">
-              <div>
-                <h3 className="cb-heading-sm text-[var(--cb-text-primary)]">
-                  {locale === 'ar' ? c.nameAr : c.nameEn}
-                </h3>
-                <p className="cb-caption text-[var(--cb-text-secondary)] tabular-nums mt-0.5">
-                  {c.membersCount.toLocaleString()} {t('experience.playersUnit')}
-                </p>
-              </div>
-              <Button variant="outline" onClick={() => setMode('engine')}>
-                {t('experience.joinServer')}
-              </Button>
-            </Card>
-          ))}
-        </div>
+        <Card className="p-6 text-center text-[var(--cb-text-secondary)]">
+          <p className="cb-body-md">
+            {locale === 'ar' ? 'لا توجد مجتمعات متاحة حالياً.' : 'No communities available right now.'}
+          </p>
+        </Card>
       );
     }
     if (section === 'news') {
+      if (notifications.length === 0) {
+        return (
+          <Card className="p-6 text-center text-[var(--cb-text-secondary)]">
+            <p className="cb-body-md">
+              {locale === 'ar' ? 'لا توجد إشعارات أو أخبار حالياً.' : 'No notifications or news right now.'}
+            </p>
+          </Card>
+        );
+      }
       return (
         <div className="flex flex-col gap-3">
           {notifications.map((n) => (
@@ -186,22 +167,19 @@ function AppWorkspace() {
         </div>
       );
     }
-    // Profile view with QR & Plus badge
+    // Profile view with QR
     return (
       <Card className="p-6 flex flex-col sm:flex-row items-center sm:items-start justify-between gap-6 text-start">
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <h2 dir="ltr" className="cb-heading-lg text-[var(--cb-text-primary)]">
-              @{account?.username ?? 'salem_91'}
+              @{displayHandle}
             </h2>
-            {hasPlus && (
-              <Badge variant="cyan" icon={<Sparkles size={13} aria-hidden="true" />}>
-                CRAY BOX Plus
+            {account && (
+              <Badge variant="neutral">
+                {t(`safety.ageBrackets.${account.ageBracket}`)}
               </Badge>
             )}
-            <Badge variant="neutral">
-              {t(`safety.ageBrackets.${account?.ageBracket ?? '13-17'}`)}
-            </Badge>
           </div>
           <p className="cb-body-sm text-[var(--cb-text-secondary)]">
             {t('social.qrModalDesc')}
@@ -216,7 +194,7 @@ function AppWorkspace() {
           </div>
         </div>
         <QrCodeSvg
-          value={`craybox://profile/${account?.username ?? 'salem_91'}`}
+          value={`craybox://profile/${displayHandle}`}
           size={132}
           label={t('social.qrModalTitle')}
         />
@@ -230,50 +208,31 @@ function AppWorkspace() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setActiveTab(tab);
-          setSelectedExpId(null);
           if (tab === 'more' && !moreSection) {
             setMoreSection('friends');
           }
         }}
         searchQuery={searchQuery}
         onSearchQueryChange={setSearchQuery}
-        onSelectExperience={(expId) => setSelectedExpId(expId)}
+        onSelectExperience={() => setMode('engine')}
         onOpenSecurityModal={() => setSecurityModalOpen(true)}
         onOpenLanding={() => setMode('landing')}
         onOpen3dViewport={() => setMode('engine')}
         activeMoreSection={moreSection}
         onSelectMoreSection={setMoreSection}
       >
-        {selectedExperience ? (
+        {activeTab === 'discovery' ? (
           <Suspense fallback={<RouteLoader />}>
-            <ExperienceDetailsPage
-              experience={selectedExperience}
-              onBack={() => setSelectedExpId(null)}
-              onPlay={() => setMode('engine')}
-            />
-          </Suspense>
-        ) : activeTab === 'discovery' ? (
-          <Suspense fallback={<RouteLoader />}>
-            <DiscoveryPage
-              searchQuery={searchQuery}
-              onSelectExperience={(expId) => setSelectedExpId(expId)}
-            />
+            <DiscoveryPage searchQuery={searchQuery} />
           </Suspense>
         ) : activeTab === 'avatar' ? (
           <Suspense fallback={<RouteLoader />}>
             <AvatarMarketplacePage key="avatar-editor" initialMode="editor" />
           </Suspense>
-        ) : activeTab === 'create' ? (
-          <Suspense fallback={<RouteLoader />}>
-            <CreatorHubPage onOpen3dViewport={() => setMode('engine')} />
-          </Suspense>
         ) : activeTab === 'more' ? (
           renderMoreContent()
         ) : (
-          <HomePage
-            onSelectExperience={(expId) => setSelectedExpId(expId)}
-            onPlayExperience={() => setMode('engine')}
-          />
+          <HomePage onOpen3dViewport={() => setMode('engine')} />
         )}
       </AppShell>
 

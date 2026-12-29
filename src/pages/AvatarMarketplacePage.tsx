@@ -1,7 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  CheckCircle2,
-  Coins,
   Package,
   Save,
   ShoppingBag,
@@ -20,22 +18,14 @@ import {
 } from '../client/avatar/schema';
 import { AvatarViewport3D } from '../components/avatar/AvatarViewport3D';
 import {
-  Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
   Input,
-  Modal,
 } from '../components/ui';
 import { useI18n } from '../i18n/I18nProvider';
-import { usePlatformCatalogStore } from '../state/platformCatalogStore';
-import {
-  MARKET_CATALOG,
-  MarketItem,
-  MarketItemCategory,
-  useStage4Store,
-} from '../state/stage4Store';
+import { useStage4Store } from '../state/stage4Store';
 
 type ViewMode = 'editor' | 'market' | 'inventory';
 type EditorTab = 'headFace' | 'clothing' | 'accessories' | 'emotes';
@@ -49,75 +39,18 @@ export function AvatarMarketplacePage({
 }) {
   const { locale, t } = useI18n();
 
-  const coins = usePlatformCatalogStore((s) => s.coins);
-  const hasPlus = usePlatformCatalogStore((s) => s.hasPlus);
-  const purchaseStoreItem = usePlatformCatalogStore((s) => s.purchaseStoreItem);
-
   const avatarConfig = useStage4Store((s) => s.avatarConfig);
   const savedOutfits = useStage4Store((s) => s.savedOutfits);
-  const ownedMarketIds = useStage4Store((s) => s.ownedMarketIds);
   const patchAvatarConfig = useStage4Store((s) => s.patchAvatarConfig);
   const saveCurrentOutfit = useStage4Store((s) => s.saveCurrentOutfit);
   const loadOutfit = useStage4Store((s) => s.loadOutfit);
   const deleteOutfit = useStage4Store((s) => s.deleteOutfit);
-  const markMarketItemOwned = useStage4Store((s) => s.markMarketItemOwned);
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialMode);
   const [editorTab, setEditorTab] = useState<EditorTab>('headFace');
   const [emote, setEmote] = useState<AvatarAnimationState>('idle');
   const [outfitName, setOutfitName] = useState('');
   const [outfitNotice, setOutfitNotice] = useState<string | null>(null);
-
-  const [marketFilter, setMarketFilter] = useState<'all' | MarketItemCategory>('all');
-  const [confirmItem, setConfirmItem] = useState<MarketItem | null>(null);
-  const [purchaseToast, setPurchaseToast] = useState<string | null>(null);
-
-  const filteredMarket = useMemo(
-    () =>
-      MARKET_CATALOG.filter((item) =>
-        marketFilter === 'all' ? true : item.category === marketFilter,
-      ),
-    [marketFilter],
-  );
-
-  const inventoryItems = useMemo(
-    () => MARKET_CATALOG.filter((item) => ownedMarketIds.includes(item.id)),
-    [ownedMarketIds],
-  );
-
-  const applyMarketItem = (item: MarketItem) => {
-    const patch = item.applyPatch;
-    if (!patch) {
-      setEmote('run');
-      return;
-    }
-    patchAvatarConfig((prev) => {
-      if (patch.slot && patch.presetId) {
-        prev.accessories[patch.slot] = patch.presetId;
-      }
-      if (patch.shirtId) prev.shirtId = patch.shirtId;
-      if (patch.pantsId) prev.pantsId = patch.pantsId;
-      if (patch.tshirtId) prev.tshirtId = patch.tshirtId;
-      if (patch.skinHex) {
-        prev.bodyColors.head = patch.skinHex;
-        prev.bodyColors.leftArm = patch.skinHex;
-        prev.bodyColors.rightArm = patch.skinHex;
-      }
-      return prev;
-    });
-  };
-
-  const handleConfirmPurchase = () => {
-    if (!confirmItem) return;
-    const ok = purchaseStoreItem(confirmItem.id, confirmItem.priceCoins);
-    if (ok) {
-      markMarketItemOwned(confirmItem.id);
-      applyMarketItem(confirmItem);
-      setPurchaseToast(t('market.purchasedSuccess'));
-      window.setTimeout(() => setPurchaseToast(null), 2200);
-      setConfirmItem(null);
-    }
-  };
 
   const handleSaveOutfit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,11 +71,6 @@ export function AvatarMarketplacePage({
       return prev;
     });
   };
-
-  const confirmBasePrice = confirmItem?.priceCoins ?? 0;
-  const confirmDiscount = hasPlus ? Math.round(confirmBasePrice * 0.1) : 0;
-  const confirmNet = confirmBasePrice - confirmDiscount;
-  const confirmBalanceAfter = coins - confirmNet;
 
   return (
     <div className="flex flex-col gap-6">
@@ -184,12 +112,6 @@ export function AvatarMarketplacePage({
           ))}
         </div>
       </div>
-
-      {purchaseToast && (
-        <div className="rounded-[8px] border border-[var(--cb-success)]/30 bg-[var(--cb-success-soft)] px-4 py-2.5 cb-body-sm text-[var(--cb-success)] text-start">
-          {purchaseToast}
-        </div>
-      )}
 
       {/* Split Layout: Persistent 3D Preview + Active Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -638,215 +560,40 @@ export function AvatarMarketplacePage({
           )}
 
           {viewMode === 'market' && (
-            <div className="flex flex-col gap-4">
-              {/* Filter Tabs */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: t('avatar.filterAll') },
-                    { id: 'headFace', label: t('avatar.tabHeadFace') },
-                    { id: 'clothing', label: t('avatar.tabClothing') },
-                    { id: 'accessories', label: t('avatar.tabAccessories') },
-                    { id: 'emotes', label: t('avatar.tabEmotes') },
-                  ] as const
-                ).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setMarketFilter(cat.id)}
-                    className={`cb-focus-ring min-h-[38px] rounded-[8px] border px-3 cb-label-md font-semibold cursor-pointer ${
-                      marketFilter === cat.id
-                        ? 'border-[var(--cb-accent-cyan)] bg-[var(--cb-accent-cyan)]/10 text-[var(--cb-text-primary)]'
-                        : 'border-[var(--cb-border)] bg-[var(--cb-surface)] text-[var(--cb-text-secondary)]'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {filteredMarket.map((item) => {
-                  const owned = ownedMarketIds.includes(item.id);
-                  const netPrice = hasPlus
-                    ? Math.round(item.priceCoins * 0.9)
-                    : item.priceCoins;
-                  return (
-                    <Card key={item.id} className="p-4 flex flex-col justify-between gap-4 text-start">
-                      <div className="flex items-start gap-3">
-                        <div
-                          className="h-14 w-14 rounded-[10px] border border-[var(--cb-border)] flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: `${item.accentHex}1A` }}
-                        >
-                          <div
-                            className="h-7 w-7 rounded-[6px]"
-                            style={{ backgroundColor: item.accentHex }}
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="cb-heading-sm text-[var(--cb-text-primary)] truncate">
-                            {locale === 'ar' ? item.nameAr : item.nameEn}
-                          </h3>
-                          <p className="cb-caption text-[var(--cb-text-secondary)] truncate">
-                            {locale === 'ar' ? item.creatorAr : item.creatorEn}
-                          </p>
-                          <p className="cb-body-sm font-semibold text-[var(--cb-text-primary)] tabular-nums mt-1 inline-flex items-center gap-1">
-                            <Coins size={14} className="text-[var(--cb-warning)]" aria-hidden="true" />
-                            <span>{netPrice}</span>
-                            {hasPlus && (
-                              <span className="cb-caption line-through text-[var(--cb-text-muted)] ms-1">
-                                {item.priceCoins}
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 border-t border-[var(--cb-border)] pt-3">
-                        {owned ? (
-                          <>
-                            <Badge
-                              variant="success"
-                              icon={<CheckCircle2 size={13} aria-hidden="true" />}
-                            >
-                              {t('avatar.ownedBadge')}
-                            </Badge>
-                            <Button variant="outline" onClick={() => applyMarketItem(item)}>
-                              {t('avatar.equip')}
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            variant="primary"
-                            fullWidth
-                            onClick={() => setConfirmItem(item)}
-                          >
-                            {t('avatar.buy')}
-                          </Button>
-                        )}
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-            </div>
+            <Card className="p-8 text-center flex flex-col items-center gap-3">
+              <ShoppingBag size={28} className="text-[var(--cb-text-muted)]" aria-hidden="true" />
+              <h3 className="cb-heading-sm text-[var(--cb-text-primary)]">
+                {locale === 'ar' ? 'المتجر فارغ حالياً' : 'Marketplace is currently empty'}
+              </h3>
+              <p className="cb-body-sm text-[var(--cb-text-secondary)] max-w-[44ch]">
+                {locale === 'ar'
+                  ? 'لا توجد عناصر معروضة للشراء حالياً. يمكنك تخصيص شخصيتك وحفظ مظهرك من تبويب محرر الأفاتار.'
+                  : 'There are no items listed for sale right now. Customize your avatar and save outfits in the Avatar Editor tab.'}
+              </p>
+              <Button variant="primary" onClick={() => setViewMode('editor')}>
+                {t('avatar.modeEditor')}
+              </Button>
+            </Card>
           )}
 
           {viewMode === 'inventory' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {inventoryItems.map((item) => (
-                <Card key={item.id} className="p-4 flex items-center justify-between gap-3 text-start">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="h-12 w-12 rounded-[8px] border border-[var(--cb-border)] flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: `${item.accentHex}1A` }}
-                    >
-                      <div
-                        className="h-6 w-6 rounded-[5px]"
-                        style={{ backgroundColor: item.accentHex }}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="cb-heading-sm text-[var(--cb-text-primary)] truncate">
-                        {locale === 'ar' ? item.nameAr : item.nameEn}
-                      </div>
-                      <div className="cb-caption text-[var(--cb-text-secondary)] truncate">
-                        {locale === 'ar' ? item.creatorAr : item.creatorEn}
-                      </div>
-                    </div>
-                  </div>
-                  <Button variant="outline" onClick={() => applyMarketItem(item)}>
-                    {t('avatar.equip')}
-                  </Button>
-                </Card>
-              ))}
-            </div>
+            <Card className="p-8 text-center flex flex-col items-center gap-3">
+              <Package size={28} className="text-[var(--cb-text-muted)]" aria-hidden="true" />
+              <h3 className="cb-heading-sm text-[var(--cb-text-primary)]">
+                {locale === 'ar' ? 'المخزون فارغ حالياً' : 'Inventory is currently empty'}
+              </h3>
+              <p className="cb-body-sm text-[var(--cb-text-secondary)] max-w-[44ch]">
+                {locale === 'ar'
+                  ? 'لم يتم ربط مشتريات خارجية بعد. الأزياء التي تحفظها تظهر ضمن قائمة الأزياء المحفوظة بجانب المعاينة.'
+                  : 'No external purchases are linked yet. Saved outfits appear in the outfits list beside the preview.'}
+              </p>
+              <Button variant="primary" onClick={() => setViewMode('editor')}>
+                {t('avatar.modeEditor')}
+              </Button>
+            </Card>
           )}
         </div>
       </div>
-
-      {/* Purchase Confirmation Modal showing Base Price, Discount & Net Price */}
-      <Modal
-        open={confirmItem !== null}
-        onClose={() => setConfirmItem(null)}
-        title={t('market.confirmTitle')}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmItem(null)}>
-              {t('controls.cancel')}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={confirmBalanceAfter < 0}
-              disabledReason={t('market.insufficient')}
-              onClick={handleConfirmPurchase}
-            >
-              {t('market.confirmBuy')}
-            </Button>
-          </>
-        }
-      >
-        {confirmItem && (
-          <div className="flex flex-col gap-4 text-start">
-            <div className="flex items-center gap-3">
-              <div
-                className="h-12 w-12 rounded-[8px] border border-[var(--cb-border)] flex items-center justify-center shrink-0"
-                style={{ backgroundColor: `${confirmItem.accentHex}1A` }}
-              >
-                <div
-                  className="h-6 w-6 rounded-[5px]"
-                  style={{ backgroundColor: confirmItem.accentHex }}
-                />
-              </div>
-              <div>
-                <h4 className="cb-heading-sm text-[var(--cb-text-primary)]">
-                  {locale === 'ar' ? confirmItem.nameAr : confirmItem.nameEn}
-                </h4>
-                <p className="cb-caption text-[var(--cb-text-secondary)]">
-                  {locale === 'ar' ? confirmItem.creatorAr : confirmItem.creatorEn}
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-[8px] border border-[var(--cb-border)] bg-[var(--cb-canvas)] divide-y divide-[var(--cb-border)]">
-              <div className="flex items-center justify-between px-3.5 py-2.5 cb-body-sm">
-                <span className="text-[var(--cb-text-secondary)]">{t('market.basePrice')}</span>
-                <span className="tabular-nums text-[var(--cb-text-primary)]">
-                  {confirmBasePrice} Coins
-                </span>
-              </div>
-              <div className="flex items-center justify-between px-3.5 py-2.5 cb-body-sm">
-                <span className="text-[var(--cb-text-secondary)]">{t('market.plusDiscount')}</span>
-                <span className="tabular-nums text-[var(--cb-link)]">
-                  -{confirmDiscount} Coins
-                </span>
-              </div>
-              <div className="flex items-center justify-between px-3.5 py-2.5 cb-body-sm font-semibold">
-                <span className="text-[var(--cb-text-primary)]">{t('market.netPrice')}</span>
-                <span className="tabular-nums text-[var(--cb-text-primary)]">
-                  {confirmNet} Coins
-                </span>
-              </div>
-              <div className="flex items-center justify-between px-3.5 py-2.5 cb-body-sm">
-                <span className="text-[var(--cb-text-secondary)]">{t('market.balanceAfter')}</span>
-                <span
-                  className={`tabular-nums font-medium ${
-                    confirmBalanceAfter < 0
-                      ? 'text-[var(--cb-error)]'
-                      : 'text-[var(--cb-success)]'
-                  }`}
-                >
-                  {confirmBalanceAfter.toLocaleString()} Coins
-                </span>
-              </div>
-            </div>
-
-            {confirmBalanceAfter < 0 && (
-              <p className="cb-caption text-[var(--cb-error)]">{t('market.insufficient')}</p>
-            )}
-          </div>
-        )}
-      </Modal>
     </div>
   );
 }

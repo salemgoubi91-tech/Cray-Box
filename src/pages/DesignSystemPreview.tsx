@@ -48,7 +48,7 @@ export function DesignSystemPreview({
   const { theme, setTheme } = useTheme();
   const { locale, dir, setLocale, t } = useI18n();
 
-  const [username, setUsername] = useState('salem_91');
+  const [username, setUsername] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [debounceCount, setDebounceCount] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);

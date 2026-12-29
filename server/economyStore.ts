@@ -19,12 +19,7 @@ import {
   type LedgerTx,
   type SaleKind,
 } from '../src/shared/economySchemas.ts';
-import {
-  buildInitialCatalog,
-  CREATOR_NADIA_ID,
-  CREATOR_OMAR_ID,
-  DEFAULT_ECONOMY_GAME_ID,
-} from './catalogSeed.ts';
+import { buildInitialCatalog } from './catalogSeed.ts';
 
 export interface PurchaseResult {
   replayed: boolean;
@@ -127,10 +122,6 @@ export class InMemoryEconomyStore implements IEconomyStore {
 
     this.ensureAccount(SYSTEM_GRANTS_ID, 'مخزن المنح الافتراضية');
     this.ensureAccount(SYSTEM_PLATFORM_ID, 'خزينة المنصة');
-
-    if (options.seedInitialResale !== false) {
-      this.seedShowcaseResaleListing();
-    }
   }
 
   private withLock<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -253,51 +244,6 @@ export class InMemoryEconomyStore implements IEconomyStore {
     this.ledgerTxs.push(tx);
     this.txByIdempotency.set(tx.idempotencyKey, tx);
     return tx;
-  }
-
-  private seedShowcaseResaleListing(): void {
-    const crown = this.catalog.get('hat_golden_crown');
-    if (crown && crown.isLimited && crown.remainingSupply !== null && crown.remainingSupply > 1) {
-      const nowMs = Date.now();
-      const serial = 1;
-      this.limitedSerialCounter.set(crown.assetId, serial);
-      crown.remainingSupply -= 1;
-
-      const invId = `${crown.assetId}_${serial}`;
-      const omar = this.ensureAccount(CREATOR_OMAR_ID, 'عمر · ورشة البكسل');
-      this.commitTx({
-        txId: `tx_seed_${crypto.randomBytes(6).toString('hex')}`,
-        idempotencyKey: 'seed:resale:crown:1',
-        kind: 'starter_grant',
-        saleKind: null,
-        assetId: crown.assetId,
-        inventoryId: invId,
-        actorId: omar.uid,
-        price: 0,
-        createdAtMs: nowMs,
-        escrowReleaseAtMs: null,
-        split: null,
-        entries: [
-          { accountId: SYSTEM_GRANTS_ID, bucket: 'system_issuance', delta: -650 },
-          { accountId: omar.uid, bucket: 'spendable', delta: 650 },
-        ],
-      });
-
-      this.inventory.set(invId, {
-        inventoryId: invId,
-        ownerId: omar.uid,
-        ownerName: omar.displayName,
-        assetId: crown.assetId,
-        serialNumber: serial,
-        acquiredAtMs: nowMs,
-        acquiredPrice: crown.price,
-        forSalePrice: 720,
-        forSaleGameId: DEFAULT_ECONOMY_GAME_ID,
-      });
-
-      // Also ensure Nadia exists cleanly for creator revenue dashboard browsing
-      this.ensureAccount(CREATOR_NADIA_ID, 'نادية · استوديو الأفق');
-    }
   }
 
   private buildAccountSnapshotInternal(uid: string): AccountSnapshot {

@@ -20,19 +20,14 @@ export interface DynamicBodyBinding {
   body: RAPIER.RigidBody;
 }
 
-export interface CharacterDimensions {
-  radius: number;
-  halfHeight: number;
-  totalHeight: number;
-  feetToCenter: number;
-}
+import {
+  CHARACTER_COLLIDER_DIMENSIONS,
+  CharacterColliderDimensions,
+} from '../shared/characterConfig';
 
-export const CHARACTER_DIMENSIONS: CharacterDimensions = {
-  radius: 0.45,
-  halfHeight: 0.65,
-  totalHeight: 2.2,
-  feetToCenter: 1.1,
-};
+export type CharacterDimensions = CharacterColliderDimensions;
+
+export const CHARACTER_DIMENSIONS: CharacterDimensions = CHARACTER_COLLIDER_DIMENSIONS;
 
 function eulerToQuat(rot: Vec3): { x: number; y: number; z: number; w: number } {
   const c1 = Math.cos(rot.x / 2);

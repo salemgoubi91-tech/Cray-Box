@@ -7,11 +7,7 @@ import {
   sortDiscoveryGames,
   type GameListing,
 } from '../src/shared/hubSchemas.ts';
-import {
-  buildLanternBazaarPlace,
-  buildPrismArenaPlace,
-  buildSkyBridgePlace,
-} from './hubPlaces.ts';
+import { buildNeutralGroundDocument } from '../src/scene-format/neutralGround.ts';
 
 function sampleListing(overrides: Partial<GameListing>): GameListing {
   return {
@@ -87,18 +83,15 @@ test('filterVisibleGames hides private and non-friend games from outsiders', () 
   );
 });
 
-test('all procedural Hub places pass DataModel schema validation with spawn and solid ground', () => {
-  const builders = [buildSkyBridgePlace, buildLanternBazaarPlace, buildPrismArenaPlace];
-  for (const build of builders) {
-    const doc = build();
-    const parsed = deserializePlace(JSON.stringify(doc));
-    const spawns = parsed.getSpawnLocations().filter((s) => s.enabled);
-    assert.ok(spawns.length >= 1, `${doc.name} must have an enabled SpawnLocation`);
-    const collidableParts = doc.nodes.filter(
-      (n) => n.className === 'Part' && n.anchored && n.canCollide,
-    );
-    assert.ok(collidableParts.length >= 5, `${doc.name} must have solid anchored colliders`);
-  }
+test('neutral ground document passes DataModel schema validation with spawn and solid ground', () => {
+  const doc = buildNeutralGroundDocument();
+  const parsed = deserializePlace(JSON.stringify(doc));
+  const spawns = parsed.getSpawnLocations().filter((s) => s.enabled);
+  assert.ok(spawns.length >= 1, `${doc.name} must have an enabled SpawnLocation`);
+  const collidableParts = doc.nodes.filter(
+    (n) => n.className === 'Part' && n.anchored && n.canCollide,
+  );
+  assert.ok(collidableParts.length >= 1, `${doc.name} must have solid anchored ground collider`);
 });
 
 test('buildGameInviteUrl creates deterministic one-click game + room links', () => {

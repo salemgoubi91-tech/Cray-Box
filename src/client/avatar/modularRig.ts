@@ -17,14 +17,30 @@ import {
 import {
   computeR15Layout,
   computeR6Layout,
+  CRAYBOX_AVATAR_METRICS,
   R15_PART_NAMES,
   R6_PART_NAMES,
 } from './rigLayout';
+import {
+  AnimationRegistry,
+  AnimationStateId,
+  AvatarAnimationMixer,
+  RigJointName,
+} from './animationRegistry';
 import {
   AvatarAnimationState,
   AvatarAttachmentSlot,
   AvatarConfig,
 } from './schema';
+import {
+  buildSharedChestEmblem,
+  buildSharedGloveGroup,
+  buildSharedHeadAssembly,
+  buildSharedLegSoleTrim,
+  buildSharedLegStripe,
+  buildSharedNeckMesh,
+  getSharedStandardMaterial,
+} from './sharedAssets';
 
 export interface CustomClothingImages {
   shirt: HTMLImageElement | null;
@@ -62,9 +78,10 @@ export class ModularAvatar {
   private bodyPartMeshes = new Map<string, THREE.Mesh>();
   private ownedDisposables: Array<{ dispose: () => void }> = [];
 
-  private currentTotalHeight = 2.2;
+  private currentTotalHeight: number = CRAYBOX_AVATAR_METRICS.totalHeight;
+  private currentBodyWidth: number = CRAYBOX_AVATAR_METRICS.torso.x;
   private animState: AvatarAnimationState = 'idle';
-  private walkPhase = 0;
+  private readonly animMixer = new AvatarAnimationMixer();
   private scaleX = 1;
   private scaleY = 1;
   private scaleZ = 1;
@@ -86,8 +103,37 @@ export class ModularAvatar {
     return this.currentTotalHeight;
   }
 
+  public getBodyWidth(): number {
+    return this.currentBodyWidth;
+  }
+
   public getAnimationState(): AvatarAnimationState {
     return this.animState;
+  }
+
+  public getAnimationRegistry(): AnimationRegistry {
+    return this.animMixer.registry;
+  }
+
+  public getJointRotations(): Partial<Record<RigJointName, { x: number; y: number; z: number }>> {
+    const j = this.joints;
+    if (!j) return {};
+    const snap = (g: THREE.Group | null) =>
+      g ? { x: g.rotation.x, y: g.rotation.y, z: g.rotation.z } : undefined;
+    return {
+      waist: snap(j.waist),
+      neck: snap(j.neck),
+      leftShoulder: snap(j.leftShoulder),
+      rightShoulder: snap(j.rightShoulder),
+      leftElbow: snap(j.leftElbow),
+      rightElbow: snap(j.rightElbow),
+      leftHip: snap(j.leftHip),
+      rightHip: snap(j.rightHip),
+      leftKnee: snap(j.leftKnee),
+      rightKnee: snap(j.rightKnee),
+      leftAnkle: snap(j.leftAnkle),
+      rightAnkle: snap(j.rightAnkle),
+    };
   }
 
   public getBodyPartNames(): string[] {
@@ -162,54 +208,20 @@ export class ModularAvatar {
   }
 
   private makeHeadWithFace(size: { x: number; y: number; z: number }): THREE.Mesh {
-    const geo = this.track(new THREE.BoxGeometry(size.x, size.y, size.z));
-    const mat = this.track(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(this.config.bodyColors.head),
-        roughness: 0.62,
-        metalness: 0.02,
-      }),
-    );
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    // Shared beveled head (0.40 x 0.44 x 0.38 canonical) with curved recessed visor,
+    // 3D dimensional eyes & smile (no flat PlaneGeometry), and asymmetric cyan crest.
+    const headMesh = buildSharedHeadAssembly(this.config.bodyColors.head);
+    const { head: base } = CRAYBOX_AVATAR_METRICS;
+    headMesh.scale.set(size.x / base.x, size.y / base.y, size.z / base.z);
+    return headMesh;
+  }
 
-    // Stylized front face decal facing -Z
-    const faceCanvas = document.createElement('canvas');
-    faceCanvas.width = 128;
-    faceCanvas.height = 128;
-    const ctx = faceCanvas.getContext('2d');
-    if (ctx) {
-      ctx.clearRect(0, 0, 128, 128);
-      ctx.fillStyle = '#17202b';
-      ctx.beginPath();
-      ctx.arc(44, 52, 7.5, 0, Math.PI * 2);
-      ctx.arc(84, 52, 7.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(42, 49, 2.6, 0, Math.PI * 2);
-      ctx.arc(82, 49, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#17202b';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(64, 68, 22, 0.2 * Math.PI, 0.8 * Math.PI);
-      ctx.stroke();
-    }
-    const faceTex = this.track(new THREE.CanvasTexture(faceCanvas));
-    faceTex.colorSpace = THREE.SRGBColorSpace;
-    const faceGeo = this.track(new THREE.PlaneGeometry(size.x * 0.82, size.y * 0.82));
-    const faceMat = this.track(
-      new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false }),
-    );
-    const faceMesh = new THREE.Mesh(faceGeo, faceMat);
-    faceMesh.rotation.y = Math.PI; // faces -Z
-    faceMesh.position.set(0, -size.y * 0.02, -size.z / 2 - 0.006);
-    mesh.add(faceMesh);
+  private hasCustomTorsoClothing(): boolean {
+    return this.config.shirtId !== 'none' || this.config.tshirtId !== 'none';
+  }
 
-    return mesh;
+  private hasCustomPantsClothing(): boolean {
+    return this.config.pantsId !== 'none';
   }
 
   private buildClothingMaterials(): {
@@ -245,6 +257,12 @@ export class ModularAvatar {
       layers: Array<HTMLImageElement | HTMLCanvasElement | null>,
       withTShirt: boolean,
     ): THREE.MeshStandardMaterial => {
+      const hasAnyLayer =
+        layers.some((layer) => layer !== null) || (withTShirt && tshirtLayer !== null);
+      if (!hasAnyLayer) {
+        // Reuse module-level shared material across players with plain solid body parts
+        return getSharedStandardMaterial(baseHex, 0.54, 0.04);
+      }
       const tex = this.track(
         compositeClothingTexture(baseHex, layers, tshirtLayer, withTShirt),
       );
@@ -298,6 +316,8 @@ export class ModularAvatar {
       this.buildR15(rig, mats);
     }
 
+    // Re-apply current mixer pose so rig switches never snap or leave stale joint angles
+    this.applyMixerPose(this.animMixer.getCurrentPose());
     this.syncAccessories();
   }
 
@@ -307,6 +327,9 @@ export class ModularAvatar {
   ): void {
     const layout = computeR6Layout();
     this.currentTotalHeight = layout.totalHeight;
+    this.currentBodyWidth = layout.torso.x;
+    const showChestEmblem = !this.hasCustomTorsoClothing();
+    const showLegStripes = !this.hasCustomPantsClothing();
 
     const waist = new THREE.Group();
     waist.position.set(0, layout.hipY, 0);
@@ -322,19 +345,29 @@ export class ModularAvatar {
     torsoMesh.position.y = layout.torso.y / 2;
     waist.add(torsoMesh);
 
-    // Head (2)
+    if (showChestEmblem) {
+      const emblem = buildSharedChestEmblem();
+      emblem.position.set(0, layout.torso.y * 0.09, -layout.torso.z / 2 - 0.004);
+      torsoMesh.add(emblem);
+    }
+
+    // Neck cylinder + Head (2)
     const neck = new THREE.Group();
     neck.position.set(0, layout.torso.y, 0);
     waist.add(neck);
+    const neckMesh = buildSharedNeckMesh();
+    neckMesh.position.y = layout.neck.height / 2;
+    neck.add(neckMesh);
+
     const headMesh = this.makeHeadWithFace(layout.head);
     headMesh.name = R6_PART_NAMES[0];
-    headMesh.position.y = layout.head.y / 2;
+    headMesh.position.y = layout.neck.height + layout.head.y / 2;
     this.bodyPartMeshes.set(R6_PART_NAMES[0], headMesh);
     neck.add(headMesh);
 
     // LeftArm (3) — +X side in -Z forward coords
     const leftShoulder = new THREE.Group();
-    leftShoulder.position.set(layout.shoulderX, layout.torso.y - 0.04, 0);
+    leftShoulder.position.set(layout.shoulderX, layout.torso.y - 0.03, 0);
     waist.add(leftShoulder);
     const leftArmMesh = this.createPartBox(
       R6_PART_NAMES[2],
@@ -342,12 +375,15 @@ export class ModularAvatar {
       mats.leftArm,
       CLASSIC_LEFT_LIMB_RECTS,
     );
-    leftArmMesh.position.y = -layout.arm.y / 2 + 0.04;
+    leftArmMesh.position.y = -layout.arm.y / 2 + 0.03;
     leftShoulder.add(leftArmMesh);
+    const leftGlove = buildSharedGloveGroup(this.config.bodyColors.head, 1);
+    leftGlove.position.set(0, -layout.arm.y / 2 - layout.hand.y / 2 + 0.015, 0);
+    leftArmMesh.add(leftGlove);
 
     // RightArm (4) — -X side
     const rightShoulder = new THREE.Group();
-    rightShoulder.position.set(-layout.shoulderX, layout.torso.y - 0.04, 0);
+    rightShoulder.position.set(-layout.shoulderX, layout.torso.y - 0.03, 0);
     waist.add(rightShoulder);
     const rightArmMesh = this.createPartBox(
       R6_PART_NAMES[3],
@@ -355,12 +391,15 @@ export class ModularAvatar {
       mats.rightArm,
       CLASSIC_RIGHT_LIMB_RECTS,
     );
-    rightArmMesh.position.y = -layout.arm.y / 2 + 0.04;
+    rightArmMesh.position.y = -layout.arm.y / 2 + 0.03;
     rightShoulder.add(rightArmMesh);
+    const rightGlove = buildSharedGloveGroup(this.config.bodyColors.head, -1);
+    rightGlove.position.set(0, -layout.arm.y / 2 - layout.hand.y / 2 + 0.015, 0);
+    rightArmMesh.add(rightGlove);
 
-    // LeftLeg (5)
+    // LeftLeg (5) — slightly spaced apart
     const leftHip = new THREE.Group();
-    leftHip.position.set(layout.leg.x / 2 + 0.01, layout.hipY, 0);
+    leftHip.position.set(layout.legOffsetX, layout.hipY, 0);
     rig.add(leftHip);
     const leftLegMesh = this.createPartBox(
       R6_PART_NAMES[4],
@@ -370,10 +409,18 @@ export class ModularAvatar {
     );
     leftLegMesh.position.y = -layout.leg.y / 2;
     leftHip.add(leftLegMesh);
+    if (showLegStripes) {
+      const lStripe = buildSharedLegStripe();
+      lStripe.position.set(0, -layout.leg.y / 2 + 0.145, 0);
+      leftLegMesh.add(lStripe);
+      const lSole = buildSharedLegSoleTrim();
+      lSole.position.set(0, -layout.leg.y / 2 + 0.016, -0.004);
+      leftLegMesh.add(lSole);
+    }
 
-    // RightLeg (6)
+    // RightLeg (6) — slightly spaced apart
     const rightHip = new THREE.Group();
-    rightHip.position.set(-layout.leg.x / 2 - 0.01, layout.hipY, 0);
+    rightHip.position.set(-layout.legOffsetX, layout.hipY, 0);
     rig.add(rightHip);
     const rightLegMesh = this.createPartBox(
       R6_PART_NAMES[5],
@@ -383,13 +430,21 @@ export class ModularAvatar {
     );
     rightLegMesh.position.y = -layout.leg.y / 2;
     rightHip.add(rightLegMesh);
+    if (showLegStripes) {
+      const rStripe = buildSharedLegStripe();
+      rStripe.position.set(0, -layout.leg.y / 2 + 0.145, 0);
+      rightLegMesh.add(rStripe);
+      const rSole = buildSharedLegSoleTrim();
+      rSole.position.set(0, -layout.leg.y / 2 + 0.016, -0.004);
+      rightLegMesh.add(rSole);
+    }
 
     // Register all 5 Attachment anchors
-    this.registerAnchor('Hat', neck, 0, layout.head.y + 0.02, 0);
-    this.registerAnchor('Hair', neck, 0, layout.head.y - 0.04, 0);
+    this.registerAnchor('Hat', neck, 0, layout.neck.height + layout.head.y + 0.01, 0);
+    this.registerAnchor('Hair', neck, 0, layout.neck.height + layout.head.y - 0.035, 0);
     this.registerAnchor('Back', waist, 0, layout.torso.y * 0.56, layout.torso.z / 2);
     this.registerAnchor('Waist', waist, 0, 0.05, 0);
-    this.registerAnchor('Grip', rightShoulder, 0, -layout.arm.y + 0.14, -0.06);
+    this.registerAnchor('Grip', rightShoulder, 0, -layout.arm.y - layout.hand.y * 0.35, -0.05);
 
     this.joints = {
       waist,
@@ -413,6 +468,13 @@ export class ModularAvatar {
   ): void {
     const l = computeR15Layout(this.config.scales);
     this.currentTotalHeight = l.totalHeight;
+    this.currentBodyWidth = l.upperTorso.x;
+    const base = CRAYBOX_AVATAR_METRICS;
+    const showChestEmblem = !this.hasCustomTorsoClothing();
+    const showLegStripes = !this.hasCustomPantsClothing();
+    const wScale = l.upperTorso.x / base.torso.x;
+    const dScale = l.upperTorso.z / base.torso.z;
+    const hScale = l.upperTorso.y / 0.38;
 
     // LowerTorso pivoted at hipY
     const waist = new THREE.Group();
@@ -442,25 +504,45 @@ export class ModularAvatar {
     upperTorsoMesh.position.y = l.upperTorso.y / 2;
     upperTorsoPivot.add(upperTorsoMesh);
 
-    // Head
+    if (showChestEmblem) {
+      const emblem = buildSharedChestEmblem();
+      emblem.scale.set(
+        Math.min(wScale, hScale),
+        Math.min(wScale, hScale),
+        Math.max(0.8, dScale),
+      );
+      emblem.position.set(0, l.upperTorso.y * 0.04, -l.upperTorso.z / 2 - 0.004);
+      upperTorsoMesh.add(emblem);
+    }
+
+    // Neck cylinder + Head
     const neck = new THREE.Group();
     neck.position.set(0, l.upperTorso.y, 0);
     upperTorsoPivot.add(neck);
+    const neckMesh = buildSharedNeckMesh();
+    neckMesh.scale.set(
+      l.neck.radius / base.neck.radius,
+      l.neck.height / base.neck.height,
+      l.neck.radius / base.neck.radius,
+    );
+    neckMesh.position.y = l.neck.height / 2;
+    neck.add(neckMesh);
+
     const headMesh = this.makeHeadWithFace(l.head);
     headMesh.name = R15_PART_NAMES[0];
-    headMesh.position.y = l.head.y / 2;
+    headMesh.position.y = l.neck.height + l.head.y / 2;
     this.bodyPartMeshes.set(R15_PART_NAMES[0], headMesh);
     neck.add(headMesh);
 
     // Left Arm chain (+X)
     const leftShoulder = new THREE.Group();
-    leftShoulder.position.set(l.shoulderX, l.upperTorso.y - 0.04, 0);
+    leftShoulder.position.set(l.shoulderX, l.upperTorso.y - 0.03 * hScale, 0);
     upperTorsoPivot.add(leftShoulder);
     const lUpperArm = this.createPartBox(
       R15_PART_NAMES[3],
       l.upperArm,
       mats.leftArm,
-      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.0, 0.4),
+      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.0, 0.48),
     );
     lUpperArm.position.y = -l.upperArm.y / 2;
     leftShoulder.add(lUpperArm);
@@ -472,29 +554,32 @@ export class ModularAvatar {
       R15_PART_NAMES[4],
       l.lowerArm,
       mats.leftArm,
-      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.4, 0.78),
+      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.48, 0.9),
     );
     lLowerArm.position.y = -l.lowerArm.y / 2;
     leftElbow.add(lLowerArm);
 
-    const lHand = this.createPartBox(
-      R15_PART_NAMES[5],
-      l.hand,
-      mats.leftArm,
-      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.78, 1.0),
+    const lGloveGroup = buildSharedGloveGroup(this.config.bodyColors.head, 1);
+    lGloveGroup.scale.set(
+      l.hand.x / base.hand.x,
+      l.hand.y / base.hand.y,
+      l.hand.z / base.hand.z,
     );
-    lHand.position.y = -l.lowerArm.y - l.hand.y / 2;
-    leftElbow.add(lHand);
+    lGloveGroup.position.set(0, -l.lowerArm.y - l.hand.y / 2 + 0.015 * hScale, 0);
+    leftElbow.add(lGloveGroup);
+    const lHandMesh = lGloveGroup.getObjectByName('GlovePalm') as THREE.Mesh;
+    lHandMesh.name = R15_PART_NAMES[5];
+    this.bodyPartMeshes.set(R15_PART_NAMES[5], lHandMesh);
 
     // Right Arm chain (-X)
     const rightShoulder = new THREE.Group();
-    rightShoulder.position.set(-l.shoulderX, l.upperTorso.y - 0.04, 0);
+    rightShoulder.position.set(-l.shoulderX, l.upperTorso.y - 0.03 * hScale, 0);
     upperTorsoPivot.add(rightShoulder);
     const rUpperArm = this.createPartBox(
       R15_PART_NAMES[6],
       l.upperArm,
       mats.rightArm,
-      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.0, 0.4),
+      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.0, 0.48),
     );
     rUpperArm.position.y = -l.upperArm.y / 2;
     rightShoulder.add(rUpperArm);
@@ -506,19 +591,22 @@ export class ModularAvatar {
       R15_PART_NAMES[7],
       l.lowerArm,
       mats.rightArm,
-      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.4, 0.78),
+      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.48, 0.9),
     );
     rLowerArm.position.y = -l.lowerArm.y / 2;
     rightElbow.add(rLowerArm);
 
-    const rHand = this.createPartBox(
-      R15_PART_NAMES[8],
-      l.hand,
-      mats.rightArm,
-      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.78, 1.0),
+    const rGloveGroup = buildSharedGloveGroup(this.config.bodyColors.head, -1);
+    rGloveGroup.scale.set(
+      l.hand.x / base.hand.x,
+      l.hand.y / base.hand.y,
+      l.hand.z / base.hand.z,
     );
-    rHand.position.y = -l.lowerArm.y - l.hand.y / 2;
-    rightElbow.add(rHand);
+    rGloveGroup.position.set(0, -l.lowerArm.y - l.hand.y / 2 + 0.015 * hScale, 0);
+    rightElbow.add(rGloveGroup);
+    const rHandMesh = rGloveGroup.getObjectByName('GlovePalm') as THREE.Mesh;
+    rHandMesh.name = R15_PART_NAMES[8];
+    this.bodyPartMeshes.set(R15_PART_NAMES[8], rHandMesh);
 
     // Left Leg chain (+X)
     const leftHip = new THREE.Group();
@@ -528,7 +616,7 @@ export class ModularAvatar {
       R15_PART_NAMES[9],
       l.upperLeg,
       mats.leftLeg,
-      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.0, 0.44),
+      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.0, 0.43),
     );
     lUpperLeg.position.y = -l.upperLeg.y / 2;
     leftHip.add(lUpperLeg);
@@ -540,10 +628,16 @@ export class ModularAvatar {
       R15_PART_NAMES[10],
       l.lowerLeg,
       mats.leftLeg,
-      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.44, 0.84),
+      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.43, 0.85),
     );
     lLowerLeg.position.y = -l.lowerLeg.y / 2;
     leftKnee.add(lLowerLeg);
+    if (showLegStripes) {
+      const lStripe = buildSharedLegStripe();
+      lStripe.scale.set(l.lowerLeg.x / base.leg.x, hScale, l.lowerLeg.z / base.leg.z);
+      lStripe.position.set(0, -l.lowerLeg.y / 2 + 0.055 * hScale, 0);
+      lLowerLeg.add(lStripe);
+    }
 
     const leftAnkle = new THREE.Group();
     leftAnkle.position.set(0, -l.lowerLeg.y, 0);
@@ -552,10 +646,16 @@ export class ModularAvatar {
       R15_PART_NAMES[11],
       l.foot,
       mats.leftLeg,
-      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.84, 1.0),
+      sliceSixFaceRects(CLASSIC_LEFT_LIMB_RECTS, 0.85, 1.0),
     );
-    lFoot.position.set(0, -l.foot.y / 2, -0.04 * this.config.scales.depth);
+    lFoot.position.set(0, -l.foot.y / 2, 0);
     leftAnkle.add(lFoot);
+    if (showLegStripes) {
+      const lSole = buildSharedLegSoleTrim();
+      lSole.scale.set(l.foot.x / base.leg.x, hScale, l.foot.z / base.leg.z);
+      lSole.position.set(0, -l.foot.y / 2 + 0.016 * hScale, -0.004 * dScale);
+      lFoot.add(lSole);
+    }
 
     // Right Leg chain (-X)
     const rightHip = new THREE.Group();
@@ -565,7 +665,7 @@ export class ModularAvatar {
       R15_PART_NAMES[12],
       l.upperLeg,
       mats.rightLeg,
-      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.0, 0.44),
+      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.0, 0.43),
     );
     rUpperLeg.position.y = -l.upperLeg.y / 2;
     rightHip.add(rUpperLeg);
@@ -577,10 +677,16 @@ export class ModularAvatar {
       R15_PART_NAMES[13],
       l.lowerLeg,
       mats.rightLeg,
-      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.44, 0.84),
+      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.43, 0.85),
     );
     rLowerLeg.position.y = -l.lowerLeg.y / 2;
     rightKnee.add(rLowerLeg);
+    if (showLegStripes) {
+      const rStripe = buildSharedLegStripe();
+      rStripe.scale.set(l.lowerLeg.x / base.leg.x, hScale, l.lowerLeg.z / base.leg.z);
+      rStripe.position.set(0, -l.lowerLeg.y / 2 + 0.055 * hScale, 0);
+      rLowerLeg.add(rStripe);
+    }
 
     const rightAnkle = new THREE.Group();
     rightAnkle.position.set(0, -l.lowerLeg.y, 0);
@@ -589,14 +695,20 @@ export class ModularAvatar {
       R15_PART_NAMES[14],
       l.foot,
       mats.rightLeg,
-      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.84, 1.0),
+      sliceSixFaceRects(CLASSIC_RIGHT_LIMB_RECTS, 0.85, 1.0),
     );
-    rFoot.position.set(0, -l.foot.y / 2, -0.04 * this.config.scales.depth);
+    rFoot.position.set(0, -l.foot.y / 2, 0);
     rightAnkle.add(rFoot);
+    if (showLegStripes) {
+      const rSole = buildSharedLegSoleTrim();
+      rSole.scale.set(l.foot.x / base.leg.x, hScale, l.foot.z / base.leg.z);
+      rSole.position.set(0, -l.foot.y / 2 + 0.016 * hScale, -0.004 * dScale);
+      rFoot.add(rSole);
+    }
 
     // Register all 5 Attachment anchors flush to scaled sockets
-    this.registerAnchor('Hat', neck, 0, l.head.y + 0.01, 0);
-    this.registerAnchor('Hair', neck, 0, l.head.y - 0.04 * this.config.scales.head, 0);
+    this.registerAnchor('Hat', neck, 0, l.neck.height + l.head.y + 0.01, 0);
+    this.registerAnchor('Hair', neck, 0, l.neck.height + l.head.y - 0.035 * this.config.scales.head, 0);
     this.registerAnchor('Back', upperTorsoPivot, 0, l.upperTorso.y * 0.52, l.upperTorso.z / 2);
     this.registerAnchor('Waist', waist, 0, l.lowerTorso.y * 0.45, 0);
     this.registerAnchor('Grip', rightElbow, 0, -l.lowerArm.y - l.hand.y * 0.55, -0.05);
@@ -667,6 +779,28 @@ export class ModularAvatar {
     }
   }
 
+  private applyMixerPose(pose: ReturnType<AvatarAnimationMixer['getCurrentPose']>): void {
+    const j = this.joints;
+    if (!j) return;
+    const setRot = (g: THREE.Group | null, r: { x: number; y: number; z: number }): void => {
+      if (!g) return;
+      g.rotation.set(r.x, r.y, r.z);
+    };
+    setRot(j.waist, pose.joints.waist);
+    setRot(j.neck, pose.joints.neck);
+    setRot(j.leftShoulder, pose.joints.leftShoulder);
+    setRot(j.rightShoulder, pose.joints.rightShoulder);
+    setRot(j.leftElbow, pose.joints.leftElbow);
+    setRot(j.rightElbow, pose.joints.rightElbow);
+    setRot(j.leftHip, pose.joints.leftHip);
+    setRot(j.rightHip, pose.joints.rightHip);
+    setRot(j.leftKnee, pose.joints.leftKnee);
+    setRot(j.rightKnee, pose.joints.rightKnee);
+    setRot(j.leftAnkle, pose.joints.leftAnkle);
+    setRot(j.rightAnkle, pose.joints.rightAnkle);
+    this.bodyGroup.position.y = pose.bodyOffsetY;
+  }
+
   public updateAnimation(
     dt: number,
     horizontalSpeed: number,
@@ -674,103 +808,35 @@ export class ModularAvatar {
     verticalVelocity: number,
     elapsed: number,
     previewAnim?: AvatarAnimationState | null,
+    extraCandidates?: readonly AnimationStateId[],
   ): void {
     const j = this.joints;
     if (!j) return;
 
-    const k = 1 - Math.exp(-14 * dt);
+    const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
+    const k = 1 - Math.exp(-14 * safeDt);
     this.scaleX += (1 - this.scaleX) * k;
     this.scaleY += (1 - this.scaleY) * k;
     this.scaleZ += (1 - this.scaleZ) * k;
+    if (!Number.isFinite(this.scaleX)) this.scaleX = 1;
+    if (!Number.isFinite(this.scaleY)) this.scaleY = 1;
+    if (!Number.isFinite(this.scaleZ)) this.scaleZ = 1;
     this.bodyGroup.scale.set(this.scaleX, this.scaleY, this.scaleZ);
 
-    // Determine effective animation state
-    let mode: AvatarAnimationState = 'idle';
-    if (previewAnim) {
-      mode = previewAnim;
-    } else if (!grounded) {
-      mode = 'jump';
-    } else if (horizontalSpeed > 12.2) {
-      mode = 'run';
-    } else if (horizontalSpeed > 0.35) {
-      mode = 'walk';
+    const { stateId, pose } = this.animMixer.step({
+      dt: safeDt,
+      horizontalSpeed,
+      grounded,
+      verticalVelocity,
+      elapsed,
+      rigType: this.config.rigType,
+      previewAnim,
+      extraCandidates,
+    });
+    if (stateId === 'idle' || stateId === 'walk' || stateId === 'run' || stateId === 'jump') {
+      this.animState = stateId;
     }
-    this.animState = mode;
-
-    if (mode === 'jump') {
-      const airPose = previewAnim ? 0.55 : Math.max(-1, Math.min(1, verticalVelocity / 12));
-      j.leftHip.rotation.x += (-0.38 * airPose - j.leftHip.rotation.x) * k;
-      j.rightHip.rotation.x += (0.35 * airPose - j.rightHip.rotation.x) * k;
-      j.leftShoulder.rotation.x += (-0.75 - airPose * 0.3 - j.leftShoulder.rotation.x) * k;
-      j.rightShoulder.rotation.x += (-0.75 - airPose * 0.3 - j.rightShoulder.rotation.x) * k;
-      if (j.leftKnee) j.leftKnee.rotation.x += (0.52 - j.leftKnee.rotation.x) * k;
-      if (j.rightKnee) j.rightKnee.rotation.x += (0.28 - j.rightKnee.rotation.x) * k;
-      if (j.leftElbow) j.leftElbow.rotation.x += (-0.45 - j.leftElbow.rotation.x) * k;
-      if (j.rightElbow) j.rightElbow.rotation.x += (-0.45 - j.rightElbow.rotation.x) * k;
-      j.waist.rotation.x += (0.06 - j.waist.rotation.x) * k;
-      this.bodyGroup.position.y += (0 - this.bodyGroup.position.y) * k;
-      return;
-    }
-
-    const animBlend = 1 - Math.exp(-24 * dt);
-    const bobBlend = 1 - Math.exp(-20 * dt);
-
-    if (mode === 'run') {
-      const speedRef = previewAnim ? 15.5 : horizontalSpeed;
-      this.walkPhase += dt * (speedRef * 0.92);
-      const swing = Math.sin(this.walkPhase) * 0.95;
-      const targetLeftKnee = Math.max(0, -Math.sin(this.walkPhase)) * 0.95;
-      const targetRightKnee = Math.max(0, Math.sin(this.walkPhase)) * 0.95;
-      j.leftHip.rotation.x += (swing - j.leftHip.rotation.x) * animBlend;
-      j.rightHip.rotation.x += (-swing - j.rightHip.rotation.x) * animBlend;
-      j.leftShoulder.rotation.x += (-swing * 0.9 - j.leftShoulder.rotation.x) * animBlend;
-      j.rightShoulder.rotation.x += (swing * 0.9 - j.rightShoulder.rotation.x) * animBlend;
-      if (j.leftKnee) j.leftKnee.rotation.x += (targetLeftKnee - j.leftKnee.rotation.x) * animBlend;
-      if (j.rightKnee) j.rightKnee.rotation.x += (targetRightKnee - j.rightKnee.rotation.x) * animBlend;
-      if (j.leftElbow) j.leftElbow.rotation.x += (-0.82 - j.leftElbow.rotation.x) * animBlend;
-      if (j.rightElbow) j.rightElbow.rotation.x += (-0.82 - j.rightElbow.rotation.x) * animBlend;
-      j.waist.rotation.x += (0.16 - j.waist.rotation.x) * k;
-      const targetBob = Math.abs(Math.sin(this.walkPhase)) * 0.11;
-      this.bodyGroup.position.y += (targetBob - this.bodyGroup.position.y) * bobBlend;
-      j.neck.rotation.x += (Math.sin(this.walkPhase * 2) * 0.04 - j.neck.rotation.x) * animBlend;
-      return;
-    }
-
-    if (mode === 'walk') {
-      const speedRef = previewAnim ? 8.5 : horizontalSpeed;
-      this.walkPhase += dt * (speedRef * 1.12);
-      const stride = Math.min(1, speedRef / 9.5);
-      const swing = Math.sin(this.walkPhase) * 0.68 * stride;
-      const targetLeftKnee = Math.max(0, -Math.sin(this.walkPhase)) * 0.52 * stride;
-      const targetRightKnee = Math.max(0, Math.sin(this.walkPhase)) * 0.52 * stride;
-      j.leftHip.rotation.x += (swing - j.leftHip.rotation.x) * animBlend;
-      j.rightHip.rotation.x += (-swing - j.rightHip.rotation.x) * animBlend;
-      j.leftShoulder.rotation.x += (-swing * 0.8 - j.leftShoulder.rotation.x) * animBlend;
-      j.rightShoulder.rotation.x += (swing * 0.8 - j.rightShoulder.rotation.x) * animBlend;
-      if (j.leftKnee) j.leftKnee.rotation.x += (targetLeftKnee - j.leftKnee.rotation.x) * animBlend;
-      if (j.rightKnee) j.rightKnee.rotation.x += (targetRightKnee - j.rightKnee.rotation.x) * animBlend;
-      if (j.leftElbow) j.leftElbow.rotation.x += (-0.25 * stride - j.leftElbow.rotation.x) * animBlend;
-      if (j.rightElbow) j.rightElbow.rotation.x += (-0.25 * stride - j.rightElbow.rotation.x) * animBlend;
-      j.waist.rotation.x += (0.04 * stride - j.waist.rotation.x) * k;
-      const targetBob = Math.abs(Math.sin(this.walkPhase)) * 0.055 * stride;
-      this.bodyGroup.position.y += (targetBob - this.bodyGroup.position.y) * bobBlend;
-      j.neck.rotation.x += (Math.sin(this.walkPhase * 2) * 0.025 * stride - j.neck.rotation.x) * animBlend;
-      return;
-    }
-
-    // Idle
-    const breath = Math.sin(elapsed * 2.1);
-    j.leftHip.rotation.x += (0 - j.leftHip.rotation.x) * k;
-    j.rightHip.rotation.x += (0 - j.rightHip.rotation.x) * k;
-    j.leftShoulder.rotation.x += (breath * 0.04 - j.leftShoulder.rotation.x) * k;
-    j.rightShoulder.rotation.x += (-breath * 0.04 - j.rightShoulder.rotation.x) * k;
-    if (j.leftKnee) j.leftKnee.rotation.x += (0 - j.leftKnee.rotation.x) * k;
-    if (j.rightKnee) j.rightKnee.rotation.x += (0 - j.rightKnee.rotation.x) * k;
-    if (j.leftElbow) j.leftElbow.rotation.x += (-0.08 - j.leftElbow.rotation.x) * k;
-    if (j.rightElbow) j.rightElbow.rotation.x += (-0.08 - j.rightElbow.rotation.x) * k;
-    j.waist.rotation.x += (breath * 0.02 - j.waist.rotation.x) * k;
-    this.bodyGroup.position.y += (breath * 0.015 - this.bodyGroup.position.y) * k;
-    j.neck.rotation.x += (breath * 0.025 - j.neck.rotation.x) * k;
+    this.applyMixerPose(pose);
   }
 
   public dispose(): void {

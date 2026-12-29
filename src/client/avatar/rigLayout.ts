@@ -1,4 +1,12 @@
+import {
+  CRAYBOX_AVATAR_METRICS,
+  CRAYBOX_AVATAR_PALETTE,
+  NeckDimensions,
+  PartDimensions,
+} from '../../shared/characterConfig';
 import { AvatarScales } from './schema';
+
+export { CRAYBOX_AVATAR_METRICS, CRAYBOX_AVATAR_PALETTE };
 
 export const R6_PART_NAMES = [
   'Head',
@@ -27,21 +35,31 @@ export const R15_PART_NAMES = [
   'RightFoot',
 ] as const;
 
-export interface PartSize {
+export interface PartSize extends PartDimensions {
   x: number;
   y: number;
   z: number;
+}
+
+export interface NeckSize extends NeckDimensions {
+  radius: number;
+  height: number;
 }
 
 export interface R6Layout {
   torso: PartSize;
   head: PartSize;
   arm: PartSize;
+  hand: PartSize;
   leg: PartSize;
+  neck: NeckSize;
+  legOffsetX: number;
   hipY: number;
   torsoCenterY: number;
   shoulderX: number;
   shoulderY: number;
+  neckBaseY: number;
+  neckCenterY: number;
   neckY: number;
   totalHeight: number;
 }
@@ -50,6 +68,7 @@ export interface R15Layout {
   lowerTorso: PartSize;
   upperTorso: PartSize;
   head: PartSize;
+  neck: NeckSize;
   upperArm: PartSize;
   lowerArm: PartSize;
   hand: PartSize;
@@ -60,44 +79,52 @@ export interface R15Layout {
   waistY: number;
   shoulderX: number;
   shoulderY: number;
+  neckBaseY: number;
+  neckCenterY: number;
   neckY: number;
   legOffsetX: number;
   totalHeight: number;
 }
 
 /**
- * Pure joint layout for classic 6-part R6 rig. Feet rest strictly at y = 0.
+ * Pure joint layout for classic 6-part R6 rig using the exact 1.75 m CRAY BOX proportions.
+ * Feet rest strictly at y = 0.
  */
 export function computeR6Layout(): R6Layout {
-  const leg: PartSize = { x: 0.42, y: 0.84, z: 0.42 };
-  const torso: PartSize = { x: 0.86, y: 0.84, z: 0.44 };
-  const arm: PartSize = { x: 0.4, y: 0.82, z: 0.4 };
-  const head: PartSize = { x: 0.54, y: 0.54, z: 0.54 };
+  const { leg, torso, arm, hand, neck, legOffsetX } = CRAYBOX_AVATAR_METRICS;
 
-  const hipY = leg.y;
-  const torsoCenterY = hipY + torso.y / 2;
-  const neckY = hipY + torso.y;
-  const shoulderX = torso.x / 2 + arm.x / 2;
-  const shoulderY = neckY - 0.04;
+  const hipY = leg.y; // 0.72
+  const torsoCenterY = hipY + torso.y / 2; // 0.99
+  const neckBaseY = hipY + torso.y; // 1.26
+  const neckCenterY = neckBaseY + neck.height / 2; // 1.285
+  const neckY = neckBaseY + neck.height; // 1.31 (head base)
+  const shoulderX = torso.x / 2 + arm.x / 2; // 0.315
+  const shoulderY = neckBaseY - 0.03; // 1.23
 
   return {
-    torso,
-    head,
-    arm,
-    leg,
+    torso: { ...torso },
+    head: { ...CRAYBOX_AVATAR_METRICS.head },
+    arm: { ...arm },
+    hand: { ...hand },
+    leg: { ...leg },
+    neck: { ...neck },
+    legOffsetX,
     hipY,
     torsoCenterY,
     shoulderX,
     shoulderY,
+    neckBaseY,
+    neckCenterY,
     neckY,
-    totalHeight: neckY + head.y,
+    totalHeight: Number((neckY + CRAYBOX_AVATAR_METRICS.head.y).toFixed(6)),
   };
 }
 
 /**
  * Pure joint layout for 15-part R15 rig honoring all 6 scales:
  * height, width, depth, head, proportion, bodyType.
- * Every limb socket connects flush with zero floating gaps, and feet sit at y = 0.
+ * At default scales (1,1,1,1,0,0), dimensions match CRAYBOX_AVATAR_METRICS strictly
+ * and total height equals exactly 1.75 m with feet resting at y = 0.
  */
 export function computeR15Layout(scales: AvatarScales): R15Layout {
   const propSlender = 1 - scales.proportion * 0.14;
@@ -108,43 +135,89 @@ export function computeR15Layout(scales: AvatarScales): R15Layout {
   const hScale = scales.height * (1 + scales.proportion * 0.08);
   const headScale = scales.head;
 
-  const lowerLegLen = 0.36 * hScale;
-  const upperLegLen = 0.38 * hScale;
-  const footHeight = 0.14 * hScale;
+  // Leg sum = 0.11 + 0.30 + 0.31 = 0.72 m
+  const footHeight = 0.11 * hScale;
+  const lowerLegLen = 0.3 * hScale;
+  const upperLegLen = 0.31 * hScale;
 
-  const lowerTorsoH = 0.24 * hScale;
-  const upperTorsoH = 0.62 * hScale;
+  // Torso sum = 0.16 + 0.38 = 0.54 m
+  const lowerTorsoH = 0.16 * hScale;
+  const upperTorsoH = 0.38 * hScale;
 
-  const upperArmLen = 0.33 * hScale;
-  const lowerArmLen = 0.31 * hScale;
-  const handLen = 0.18 * hScale;
+  // Arm sum = 0.24 + 0.26 = 0.50 m (+ 0.16 m custom glove/mitten hand)
+  const upperArmLen = 0.24 * hScale;
+  const lowerArmLen = 0.26 * hScale;
+  const handLen = CRAYBOX_AVATAR_METRICS.hand.y * hScale;
 
-  const lowerLeg: PartSize = { x: 0.36 * wScale, y: lowerLegLen, z: 0.38 * dScale };
-  const upperLeg: PartSize = { x: 0.39 * wScale, y: upperLegLen, z: 0.4 * dScale };
-  const foot: PartSize = { x: 0.37 * wScale, y: footHeight, z: 0.48 * dScale };
+  const lowerLeg: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.leg.x * wScale,
+    y: lowerLegLen,
+    z: CRAYBOX_AVATAR_METRICS.leg.z * dScale,
+  };
+  const upperLeg: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.leg.x * wScale,
+    y: upperLegLen,
+    z: CRAYBOX_AVATAR_METRICS.leg.z * dScale,
+  };
+  const foot: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.leg.x * wScale,
+    y: footHeight,
+    z: CRAYBOX_AVATAR_METRICS.leg.z * dScale,
+  };
 
-  const lowerTorso: PartSize = { x: 0.8 * wScale, y: lowerTorsoH, z: 0.42 * dScale };
-  const upperTorso: PartSize = { x: 0.88 * wScale, y: upperTorsoH, z: 0.46 * dScale };
+  const lowerTorso: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.torso.x * wScale,
+    y: lowerTorsoH,
+    z: CRAYBOX_AVATAR_METRICS.torso.z * dScale,
+  };
+  const upperTorso: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.torso.x * wScale,
+    y: upperTorsoH,
+    z: CRAYBOX_AVATAR_METRICS.torso.z * dScale,
+  };
 
-  const upperArm: PartSize = { x: 0.34 * wScale, y: upperArmLen, z: 0.34 * dScale };
-  const lowerArm: PartSize = { x: 0.31 * wScale, y: lowerArmLen, z: 0.31 * dScale };
-  const hand: PartSize = { x: 0.29 * wScale, y: handLen, z: 0.29 * dScale };
+  const upperArm: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.arm.x * wScale,
+    y: upperArmLen,
+    z: CRAYBOX_AVATAR_METRICS.arm.z * dScale,
+  };
+  const lowerArm: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.arm.x * wScale,
+    y: lowerArmLen,
+    z: CRAYBOX_AVATAR_METRICS.arm.z * dScale,
+  };
+  const hand: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.hand.x * wScale,
+    y: handLen,
+    z: CRAYBOX_AVATAR_METRICS.hand.z * dScale,
+  };
 
-  const headSize = 0.52 * headScale;
-  const head: PartSize = { x: headSize, y: headSize, z: headSize };
+  const neck: NeckSize = {
+    radius: CRAYBOX_AVATAR_METRICS.neck.radius * Math.min(wScale, dScale, headScale),
+    height: CRAYBOX_AVATAR_METRICS.neck.height * hScale,
+  };
+
+  const head: PartSize = {
+    x: CRAYBOX_AVATAR_METRICS.head.x * headScale,
+    y: CRAYBOX_AVATAR_METRICS.head.y * headScale,
+    z: CRAYBOX_AVATAR_METRICS.head.z * headScale,
+  };
 
   // Bottom-up joint stacking guarantees feet rest at y = 0 and no gaps exist
   const hipY = foot.y + lowerLeg.y + upperLeg.y;
   const waistY = hipY + lowerTorso.y;
-  const neckY = waistY + upperTorso.y;
+  const neckBaseY = waistY + upperTorso.y;
+  const neckCenterY = neckBaseY + neck.height / 2;
+  const neckY = neckBaseY + neck.height;
   const shoulderX = upperTorso.x / 2 + upperArm.x / 2;
-  const shoulderY = neckY - 0.04 * hScale;
-  const legOffsetX = lowerTorso.x * 0.26;
+  const shoulderY = neckBaseY - 0.03 * hScale;
+  const legOffsetX = CRAYBOX_AVATAR_METRICS.legOffsetX * wScale;
 
   return {
     lowerTorso,
     upperTorso,
     head,
+    neck,
     upperArm,
     lowerArm,
     hand,
@@ -155,8 +228,10 @@ export function computeR15Layout(scales: AvatarScales): R15Layout {
     waistY,
     shoulderX,
     shoulderY,
+    neckBaseY,
+    neckCenterY,
     neckY,
     legOffsetX,
-    totalHeight: neckY + head.y,
+    totalHeight: Number((neckY + head.y).toFixed(6)),
   };
 }

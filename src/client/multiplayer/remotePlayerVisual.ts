@@ -72,6 +72,9 @@ export class RemotePlayerVisual {
   private targetVy = 0;
   private targetVz = 0;
   private targetGrounded = true;
+  private wasTargetGrounded = true;
+  private airTimer = 0;
+  private smoothedHorizSpeed = 0;
   private currentYaw = 0;
   private emoteTimer = 0;
 
@@ -95,10 +98,10 @@ export class RemotePlayerVisual {
     this.root.add(this.avatar.root);
 
     this.nameplate = createNameplateSprite(opts.displayName, opts.username, opts.isGuest);
-    this.nameplate.position.set(0, this.avatar.getTotalHeight() + 0.65, 0);
+    this.nameplate.position.set(0, this.avatar.getTotalHeight() + 0.55, 0);
     this.root.add(this.nameplate);
 
-    const shadowGeo = new THREE.CircleGeometry(0.85, 18);
+    const shadowGeo = new THREE.CircleGeometry(0.62, 18);
     shadowGeo.rotateX(-Math.PI / 2);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: opts.contactShadowTex,
@@ -108,6 +111,7 @@ export class RemotePlayerVisual {
     });
     this.contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
     this.contactShadow.position.y = 0.03;
+    this.contactShadow.scale.setScalar(this.avatar.getBodyWidth() / 0.48);
     this.root.add(this.contactShadow);
 
     this.root.position.set(opts.x, opts.y, opts.z);
@@ -137,7 +141,16 @@ export class RemotePlayerVisual {
 
   public setAvatarConfig(config: AvatarConfig): void {
     this.avatar.setConfig(config);
-    this.nameplate.position.y = this.avatar.getTotalHeight() + 0.65;
+    this.nameplate.position.y = this.avatar.getTotalHeight() + 0.55;
+    this.contactShadow.scale.setScalar(this.avatar.getBodyWidth() / 0.48);
+  }
+
+  public getAnimationState(): string {
+    return this.avatar.getAnimationState();
+  }
+
+  public getAvatarTotalHeight(): number {
+    return this.avatar.getTotalHeight();
   }
 
   public triggerEmoteBounce(): void {
@@ -151,6 +164,7 @@ export class RemotePlayerVisual {
     if (distSq > 64) {
       // Snap immediately on huge respawn / room join jump
       this.root.position.copy(this.targetPos);
+      this.smoothedHorizSpeed = 0;
     } else {
       const alpha = 1 - Math.exp(-12 * dt);
       this.root.position.lerp(this.targetPos, alpha);
@@ -167,8 +181,30 @@ export class RemotePlayerVisual {
       this.avatar.root.position.y = 0;
     }
 
-    const horizSpeed = Math.hypot(this.targetVx, this.targetVz);
-    this.avatar.updateAnimation(dt, horizSpeed, this.targetGrounded, this.targetVy, elapsed);
+    // Smooth remote horizontal speed and debounce brief airborne flickers so
+    // Walk <-> Run <-> Jump transitions mirror the local character smoothly.
+    const rawHorizSpeed = Math.hypot(this.targetVx, this.targetVz);
+    this.smoothedHorizSpeed +=
+      (rawHorizSpeed - this.smoothedHorizSpeed) * (1 - Math.exp(-14 * dt));
+    if (this.targetGrounded) {
+      if (!this.wasTargetGrounded && (this.airTimer >= 0.085 || Math.abs(this.targetVy) > 4.2)) {
+        this.avatar.triggerLandSquash(Math.abs(this.targetVy));
+      }
+      this.airTimer = 0;
+    } else {
+      this.airTimer += dt;
+    }
+    this.wasTargetGrounded = this.targetGrounded;
+    const animGrounded =
+      this.targetGrounded || (this.airTimer < 0.085 && this.targetVy <= 0.5);
+
+    this.avatar.updateAnimation(
+      dt,
+      this.smoothedHorizSpeed,
+      animGrounded,
+      this.targetVy,
+      elapsed,
+    );
   }
 
   public dispose(): void {

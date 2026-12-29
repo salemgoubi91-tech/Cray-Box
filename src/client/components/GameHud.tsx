@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Crosshair,
-  FileCode2,
   Footprints,
   Gamepad2,
   Home,
@@ -19,17 +18,12 @@ import { AccountSocialDrawer } from '../../hub/AccountSocialDrawer';
 import { HubShell } from '../../hub/HubShell';
 import { MarketplaceDrawer } from '../../hub/MarketplaceDrawer';
 import type { CatalogAsset } from '../../shared/economySchemas';
-
-const StudioShell = React.lazy(() =>
-  import('../../studio/StudioShell').then((m) => ({ default: m.StudioShell })),
-);
 import type { GameDetailResponse, GameGenre, GameSortMode } from '../../shared/hubSchemas';
 import { AvatarAttachmentSlot, AvatarConfig } from '../avatar/schema';
 import { useClientStore } from '../store';
 import { AvatarEditorDrawer } from './AvatarEditorDrawer';
 import { MultiplayerDrawer } from './MultiplayerDrawer';
 import { TouchControls } from './TouchControls';
-import { SceneJsonModal } from './SceneJsonModal';
 
 interface GameHudProps {
   onStart: () => void;
@@ -39,8 +33,6 @@ interface GameHudProps {
   onTouchMove: (x: number, y: number) => void;
   onTouchJump: (pressed: boolean) => void;
   onTouchLookDelta: (dx: number, dy: number) => void;
-  getPlaceJson: () => string;
-  loadPlaceJson: (raw: string) => { ok: true; nodeCount: number } | { ok: false; error: string };
   onApplyAvatarConfig: (config: AvatarConfig) => void;
   onUploadClothing: (
     slot: 'shirt' | 'pants' | 'tshirt',
@@ -73,7 +65,6 @@ interface GameHudProps {
   onOpenGameDetail: (gameId: string) => Promise<GameDetailResponse | null>;
   onRefreshHubFeed: (opts?: { sortBy?: GameSortMode; genre?: GameGenre | 'all'; query?: string }) => void;
   onReturnToHub: () => void;
-  onOpenStudio: () => void;
 }
 
 function CrayBoxEmblem() {
@@ -103,8 +94,6 @@ export function GameHud({
   onTouchMove,
   onTouchJump,
   onTouchLookDelta,
-  getPlaceJson,
-  loadPlaceJson,
   onApplyAvatarConfig,
   onUploadClothing,
   onUploadGlb,
@@ -129,7 +118,6 @@ export function GameHud({
   onOpenGameDetail,
   onRefreshHubFeed,
   onReturnToHub,
-  onOpenStudio,
 }: GameHudProps) {
   const appState = useClientStore((s) => s.appState);
   const errorMessage = useClientStore((s) => s.errorMessage);
@@ -193,22 +181,7 @@ export function GameHud({
 
   return (
     <>
-      {appState === 'studio' ? (
-        <React.Suspense
-          fallback={
-            <div className="fixed inset-0 flex items-center justify-center bg-[#102033] text-sm font-semibold text-[#f4f7fb]">
-              جاري تحميل الاستوديو…
-            </div>
-          }
-        >
-          <StudioShell
-            onExitToHub={onReturnToHub}
-            onPlayPublishedGame={(gameId) => {
-              void onPlayGame(gameId);
-            }}
-          />
-        </React.Suspense>
-      ) : appState === 'title' ? (
+      {appState === 'title' ? (
         <HubShell
           onPlayGame={onPlayGame}
           onOpenGameDetail={onOpenGameDetail}
@@ -216,7 +189,6 @@ export function GameHud({
           onOpenAvatar={() => setShowAvatarEditor(true)}
           onOpenStore={() => setShowStoreDrawer(true)}
           onOpenAccount={() => setShowAccountDrawer(true)}
-          onOpenStudio={onOpenStudio}
         />
       ) : (
     <div className="pointer-events-none fixed inset-0 z-20">
@@ -450,20 +422,6 @@ export function GameHud({
           <button
             type="button"
             tabIndex={-1}
-            aria-label="فتح بيانات المشهد JSON"
-            title="بيانات المشهد (place.json)"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setShowSceneDrawer(true);
-            }}
-            className="hidden h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-[#102033]/85 text-[#f4f7fb] shadow-md transition-colors hover:bg-[#1a314c] sm:flex"
-          >
-            <FileCode2 className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            tabIndex={-1}
             aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
             title="كتم/تشغيل الصوت (M)"
             onClick={(e) => {
@@ -608,16 +566,6 @@ export function GameHud({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setAppState('playing');
-                    setShowSceneDrawer(true);
-                  }}
-                  className="rounded-lg border border-white/15 bg-white/5 px-2 py-2 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10"
-                >
-                  place.json
-                </button>
-                <button
-                  type="button"
                   onClick={toggleRunning}
                   className="col-span-2 rounded-lg border border-white/15 bg-white/5 px-2 py-2 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10"
                 >
@@ -672,7 +620,7 @@ export function GameHud({
         onClose={() => setShowAccountDrawer(false)}
         onApplyAvatar={onApplyAvatarConfig}
         onJoinFriendRoom={(roomId, gameId) => {
-          void onPlayGame(gameId ?? 'sunlit-courtyard', roomId);
+          void onPlayGame(gameId ?? 'neutral-ground', roomId);
         }}
       />
 
@@ -685,14 +633,6 @@ export function GameHud({
         onUploadGlb={onUploadGlb}
         onClearGlb={onClearGlb}
         onResetAvatar={onResetAvatar}
-      />
-
-      {/* Scene JSON Round-Trip Modal */}
-      <SceneJsonModal
-        isOpen={showSceneDrawer}
-        onClose={() => setShowSceneDrawer(false)}
-        getPlaceJson={getPlaceJson}
-        loadPlaceJson={loadPlaceJson}
       />
     </>
   );

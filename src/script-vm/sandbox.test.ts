@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getQuickJS, newQuickJSWASMModule } from 'quickjs-emscripten';
-import { createStarterStudioPlace } from '../shared/studioSchemas.ts';
+import { buildNeutralGroundDocument } from '../scene-format/neutralGround.ts';
 import { QuickJSSandbox } from './sandboxVm.ts';
 import {
   SANDBOX_MEMORY_LIMIT_BYTES,
@@ -12,11 +12,11 @@ import {
 import { ServerScriptManager, runIsolatedServerScript } from '../../server/scriptManager.ts';
 
 function makeSamplePlace() {
-  return createStarterStudioPlace(
-    'a1b2c3d4',
-    'Stage 8 Sandbox World',
-    'عالم اختبار المرحلة الثامنة',
-  );
+  const base = buildNeutralGroundDocument();
+  return {
+    ...base,
+    name: 'Stage 8 Sandbox World',
+  };
 }
 
 const SAMPLE_PLAYER = {
@@ -60,7 +60,7 @@ test('QuickJSSandbox exposes only read-only Workspace, Players, ReplicatedStorag
     assert.equal(res.ok, true, res.stats.errorMessage ?? '');
     assert.equal(res.logs.length, 1);
     assert.match(res.logs[0]!.text, /Stage 8 Sandbox World/);
-    assert.match(res.logs[0]!.text, /9 1 5 5 90/);
+    assert.match(res.logs[0]!.text, /1 1 5 5 90/);
     assert.equal(res.tweens.length, 1);
     assert.equal(res.tweens[0]!.color, '#38bdf8');
     assert.equal(res.remoteEvents.length, 1);

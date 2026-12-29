@@ -123,7 +123,7 @@ export function SocialPartyPage({ onJoinExperience }: SocialPartyPageProps) {
       return;
     }
     setChatError(res.wasFiltered ? t('social.chatMessageBlocked') : null);
-    addPartyMessage(account?.username ?? 'salem_91', res.sanitized, res.wasFiltered);
+    addPartyMessage(account?.username || (locale === 'ar' ? 'زائر' : 'guest'), res.sanitized, res.wasFiltered);
     setChatInput('');
   };
 
@@ -332,7 +332,7 @@ export function SocialPartyPage({ onJoinExperience }: SocialPartyPageProps) {
                 <div className="flex items-center gap-2">
                   <Users size={15} className="text-[var(--cb-link)]" aria-hidden="true" />
                   <span dir="ltr" className="cb-body-sm font-semibold text-[var(--cb-text-primary)]">
-                    @{account?.username ?? 'salem_91'}
+                    @{account?.username || (locale === 'ar' ? 'زائر' : 'guest')}
                   </span>
                 </div>
                 <Badge variant="neutral">{t(`safety.ageBrackets.${ageBracket}`)}</Badge>
@@ -473,12 +473,12 @@ export function SocialPartyPage({ onJoinExperience }: SocialPartyPageProps) {
       >
         <div className="flex flex-col items-center gap-4 text-center py-2">
           <QrCodeSvg
-            value={`craybox://friend/${account?.username ?? 'salem_91'}`}
+            value={`craybox://friend/${account?.username ?? 'guest'}`}
             size={180}
             label={t('social.qrModalTitle')}
           />
           <div className="cb-heading-sm text-[var(--cb-text-primary)]" dir="ltr">
-            @{account?.username ?? 'salem_91'}
+            {account?.username ? `@${account.username}` : t('social.guestLabel')}
           </div>
           <p className="cb-body-sm text-[var(--cb-text-secondary)] max-w-[34ch]">
             {t('social.qrModalDesc')}

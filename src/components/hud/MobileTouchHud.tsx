@@ -1,11 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ArrowUp, Move } from 'lucide-react';
+import { ArrowUp, Hand, Move } from 'lucide-react';
 import { normalizeTouchVector } from '../../client/movement';
 import { useI18n } from '../../i18n/I18nProvider';
 
 interface MobileTouchHudProps {
   onMove: (x: number, y: number) => void;
   onJump: (pressed: boolean) => void;
+  onInteract?: () => void;
   onLookDelta: (dx: number, dy: number) => void;
   onZoomDelta?: (delta: number) => void;
 }
@@ -20,6 +21,7 @@ interface ActivePointer {
 export function MobileTouchHud({
   onMove,
   onJump,
+  onInteract,
   onLookDelta,
   onZoomDelta,
 }: MobileTouchHudProps) {
@@ -30,6 +32,7 @@ export function MobileTouchHud({
   const [stickOrigin, setStickOrigin] = useState<{ x: number; y: number } | null>(null);
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [jumpActive, setJumpActive] = useState(false);
+  const [interactActive, setInteractActive] = useState(false);
 
   // Camera orbit & 2-finger pinch-to-zoom tracking
   const lookPointers = useRef<Map<number, ActivePointer>>(new Map());
@@ -93,6 +96,20 @@ export function MobileTouchHud({
     onJump(false);
   };
 
+  const handleInteractDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setInteractActive(true);
+  };
+
+  const handleInteractUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (interactActive && onInteract) {
+      onInteract();
+    }
+    setInteractActive(false);
+  };
+
   const getPinchDistance = (): number | null => {
     const pts = Array.from(lookPointers.current.values());
     if (pts.length < 2) return null;
@@ -148,9 +165,9 @@ export function MobileTouchHud({
         onPointerMove={handleLookMove}
         onPointerUp={handleLookUp}
         onPointerCancel={handleLookUp}
-        className="pointer-events-auto absolute right-0 top-14 bottom-24 w-1/2 touch-none"
+        className="pointer-events-auto absolute right-0 top-[calc(env(safe-area-inset-top,0px)+64px)] bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] w-1/2 touch-none"
       >
-        <div className="pointer-events-none absolute top-3 right-3 rounded-[8px] border border-white/15 bg-[#13141A]/65 px-2.5 py-1 text-[11px] font-medium text-white/80 backdrop-blur-sm">
+        <div className="pointer-events-none absolute top-2 right-[max(12px,env(safe-area-inset-right,0px))] max-w-[calc(100%-24px)] rounded-[8px] border border-white/15 bg-[#13141A]/65 px-2.5 py-1 text-[11px] font-medium text-white/80 backdrop-blur-sm [@media(max-height:460px)]:hidden">
           {t('hud.pinchHint')}
         </div>
       </div>
@@ -164,42 +181,63 @@ export function MobileTouchHud({
         onPointerMove={handleStickMove}
         onPointerUp={handleStickUp}
         onPointerCancel={handleStickUp}
-        className="pointer-events-auto absolute bottom-0 left-0 top-14 w-[45%] touch-none"
+        className="pointer-events-auto absolute bottom-0 left-0 top-[calc(env(safe-area-inset-top,0px)+64px)] w-[46%] touch-none"
       >
         {stickOrigin ? (
           <div
-            className="pointer-events-none absolute flex h-28 w-28 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/45 bg-[#13141A]/65 backdrop-blur-sm"
+            className="pointer-events-none absolute flex h-24 w-24 sm:h-28 sm:w-28 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/45 bg-[#13141A]/65 backdrop-blur-sm"
             style={{ left: stickOrigin.x, top: stickOrigin.y }}
           >
             <div
-              className="h-12 w-12 rounded-full border border-white/80 bg-[#00A8E8]/85 shadow-sm"
+              className="h-11 w-11 sm:h-12 sm:w-12 rounded-full border border-white/80 bg-[#00A8E8]/85 shadow-sm"
               style={{ transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)` }}
             />
           </div>
         ) : (
-          <div className="pointer-events-none absolute bottom-20 left-6 flex h-24 w-24 items-center justify-center rounded-full border border-dashed border-white/40 bg-[#13141A]/45 text-white/75">
+          <div className="pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] left-[max(16px,env(safe-area-inset-left,0px))] flex h-[84px] w-[84px] [@media(max-height:460px)]:bottom-[calc(env(safe-area-inset-bottom,0px)+66px)] [@media(max-height:460px)]:h-[74px] [@media(max-height:460px)]:w-[74px] items-center justify-center rounded-full border border-dashed border-white/40 bg-[#13141A]/45 text-white/75">
             <Move size={22} aria-hidden="true" />
           </div>
         )}
       </div>
 
-      {/* Bottom-right jump button (>= 64px for comfortable mobile reach) */}
-      <button
-        type="button"
-        data-testid="mobile-jump-btn"
-        aria-label={t('hud.jump')}
-        onPointerDown={handleJumpDown}
-        onPointerUp={handleJumpUp}
-        onPointerCancel={handleJumpUp}
-        className={`pointer-events-auto absolute bottom-20 right-6 flex h-[68px] w-[68px] touch-none flex-col items-center justify-center gap-0.5 rounded-full border text-white transition-transform duration-75 cursor-pointer ${
-          jumpActive
-            ? 'scale-95 border-white bg-[#FF4D4D]'
-            : 'border-white/40 bg-[#13141A]/75 backdrop-blur-sm'
-        }`}
-      >
-        <ArrowUp size={24} strokeWidth={2.5} aria-hidden="true" />
-        <span className="text-[11px] font-semibold leading-none">{t('hud.jump')}</span>
-      </button>
+      {/* Bottom-right action cluster: Interact + Jump (safe-area aware for portrait & landscape) */}
+      <div className="pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] right-[max(16px,env(safe-area-inset-right,0px))] flex items-end gap-3 [@media(max-height:460px)]:bottom-[calc(env(safe-area-inset-bottom,0px)+66px)] [@media(max-height:460px)]:gap-2.5">
+        {onInteract && (
+          <button
+            type="button"
+            data-testid="mobile-interact-btn"
+            aria-label={t('hud.interactAria')}
+            onPointerDown={handleInteractDown}
+            onPointerUp={handleInteractUp}
+            onPointerCancel={() => setInteractActive(false)}
+            className={`pointer-events-auto flex h-[56px] w-[56px] [@media(max-height:460px)]:h-[50px] [@media(max-height:460px)]:w-[50px] touch-none flex-col items-center justify-center gap-0.5 rounded-full border text-white transition-transform duration-75 cursor-pointer ${
+              interactActive
+                ? 'scale-95 border-white bg-[#00A8E8]'
+                : 'border-white/40 bg-[#13141A]/75 backdrop-blur-sm'
+            }`}
+          >
+            <Hand size={20} strokeWidth={2.2} aria-hidden="true" />
+            <span className="text-[10px] font-semibold leading-none">{t('hud.interact')}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          data-testid="mobile-jump-btn"
+          aria-label={t('hud.jump')}
+          onPointerDown={handleJumpDown}
+          onPointerUp={handleJumpUp}
+          onPointerCancel={handleJumpUp}
+          className={`pointer-events-auto flex h-[68px] w-[68px] [@media(max-height:460px)]:h-[60px] [@media(max-height:460px)]:w-[60px] touch-none flex-col items-center justify-center gap-0.5 rounded-full border text-white transition-transform duration-75 cursor-pointer ${
+            jumpActive
+              ? 'scale-95 border-white bg-[#FF4D4D]'
+              : 'border-white/40 bg-[#13141A]/75 backdrop-blur-sm'
+          }`}
+        >
+          <ArrowUp size={24} strokeWidth={2.5} aria-hidden="true" />
+          <span className="text-[11px] font-semibold leading-none">{t('hud.jump')}</span>
+        </button>
+      </div>
     </div>
   );
 }

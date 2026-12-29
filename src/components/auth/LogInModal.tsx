@@ -47,7 +47,7 @@ export function LogInModal({
   const [method, setMethod] = useState<LoginMethod>('password');
 
   // Password method
-  const [identifier, setIdentifier] = useState('salem_91');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | undefined>();
@@ -119,7 +119,7 @@ export function LogInModal({
     window.setTimeout(() => {
       setPasskeyBusy(false);
       setPasskeyMessage(t('auth.passkeyVerified'));
-      finishLogin(identifier || 'salem_91', 'passkey');
+      finishLogin(identifier.trim() || 'guest', 'passkey');
     }, 350);
   };
 
@@ -362,7 +362,7 @@ export function LogInModal({
                 <Button
                   variant="primary"
                   fullWidth
-                  onClick={() => finishLogin('salem_91', 'quickCode')}
+                  onClick={() => finishLogin(identifier.trim() || 'guest', 'quickCode')}
                 >
                   {t('auth.quickCodeApprove')}
                 </Button>

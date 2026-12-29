@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AvatarConfigSchema } from '../client/avatar/schema.ts';
 
-export const DEFAULT_GAME_ID = 'sunlit-courtyard';
+export const DEFAULT_GAME_ID = 'neutral-ground';
 export const DEFAULT_GAME_VERSION = 'v1';
 export const DEFAULT_ROOM_CAPACITY = 24;
 

@@ -5,7 +5,6 @@ import {
   LogOut,
   MonitorPlay,
   Moon,
-  Play,
   ShieldCheck,
   Smartphone,
   Sun,
@@ -14,17 +13,12 @@ import { LogInModal } from '../components/auth/LogInModal';
 import { SecurityAndAgeModal } from '../components/auth/SecurityAndAgeModal';
 import { SignUpModal } from '../components/auth/SignUpModal';
 import {
-  GameSceneThumbnail,
-  LandingSceneVariant,
-} from '../components/landing/GameSceneThumbnail';
-import {
   Badge,
   BrandLogo,
   Button,
   Card,
   CardContent,
   CardHeader,
-  DirectionalIcon,
   Modal,
 } from '../components/ui';
 import { useI18n } from '../i18n/I18nProvider';
@@ -38,55 +32,6 @@ interface LandingPageProps {
 }
 
 type PlatformKind = 'ios' | 'android' | 'desktop' | 'web';
-
-interface TrendingGame {
-  id: string;
-  variant: LandingSceneVariant;
-  titleKey: string;
-  authorKey: string;
-  likesKey: string;
-  playersKey: string;
-  age: string;
-}
-
-const TRENDING_GAMES: TrendingGame[] = [
-  {
-    id: 'sunlit-tower',
-    variant: 'sunlitTower',
-    titleKey: 'landing.games.sunlitTowerTitle',
-    authorKey: 'landing.games.sunlitTowerAuthor',
-    likesKey: 'landing.games.sunlitTowerLikes',
-    playersKey: 'landing.games.sunlitTowerPlayers',
-    age: '9+',
-  },
-  {
-    id: 'sky-obby',
-    variant: 'skyObby',
-    titleKey: 'landing.games.skyObbyTitle',
-    authorKey: 'landing.games.skyObbyAuthor',
-    likesKey: 'landing.games.skyObbyLikes',
-    playersKey: 'landing.games.skyObbyPlayers',
-    age: '5+',
-  },
-  {
-    id: 'cube-maze',
-    variant: 'cubeMaze',
-    titleKey: 'landing.games.cubeMazeTitle',
-    authorKey: 'landing.games.cubeMazeAuthor',
-    likesKey: 'landing.games.cubeMazeLikes',
-    playersKey: 'landing.games.cubeMazePlayers',
-    age: '9+',
-  },
-  {
-    id: 'orbit-race',
-    variant: 'orbitRace',
-    titleKey: 'landing.games.orbitRaceTitle',
-    authorKey: 'landing.games.orbitRaceAuthor',
-    likesKey: 'landing.games.orbitRaceLikes',
-    playersKey: 'landing.games.orbitRacePlayers',
-    age: '13+',
-  },
-];
 
 export function LandingPage({
   onOpen3dViewport,
@@ -145,12 +90,6 @@ export function LandingPage({
           </a>
 
           <nav aria-label="Primary" className="hidden md:flex items-center gap-6">
-            <a
-              href="#trending"
-              className="cb-body-sm whitespace-nowrap shrink-0 font-medium text-[var(--cb-text-secondary)] hover:text-[var(--cb-text-primary)] transition-colors"
-            >
-              {t('landing.navTrending')}
-            </a>
             <a
               href="#platforms"
               className="cb-body-sm whitespace-nowrap shrink-0 font-medium text-[var(--cb-text-secondary)] hover:text-[var(--cb-text-primary)] transition-colors"
@@ -238,139 +177,51 @@ export function LandingPage({
           </section>
         )}
 
-        {/* Calm Hero Section + Organized 2x2 Game Preview */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8">
-          <div className="lg:col-span-6 flex flex-col items-start gap-5 text-start">
-            <h1 className="cb-display-md text-[var(--cb-text-primary)] max-w-[18ch]">
-              {t('landing.heroTitle')}
-            </h1>
-            <p className="cb-body-md text-[var(--cb-text-secondary)] max-w-[52ch]">
-              {t('landing.heroSubtitle')}
-            </p>
+        {/* Calm Hero Section */}
+        <section className="flex flex-col items-start gap-5 text-start max-w-2xl">
+          <h1 className="cb-display-md text-[var(--cb-text-primary)] max-w-[18ch]">
+            {t('landing.heroTitle')}
+          </h1>
+          <p className="cb-body-md text-[var(--cb-text-secondary)] max-w-[52ch]">
+            {t('landing.heroSubtitle')}
+          </p>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Button variant="primary" size="lg" onClick={() => setSignUpOpen(true)}>
-                {t('preview.signUp')}
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                onClick={() => {
-                  if (onEnterPlatform) {
-                    onEnterPlatform();
-                    return;
-                  }
-                  const el = document.getElementById('trending');
-                  el?.scrollIntoView({ behavior: 'smooth' });
-                }}
-              >
-                {t('landing.browseGames')}
-              </Button>
-            </div>
-
-            {/* Platform download/launch links */}
-            <div id="platforms" className="flex flex-wrap items-center gap-2 pt-2">
-              <span className="cb-body-sm text-[var(--cb-text-muted)] me-1">
-                {t('landing.platformsLabel')}
-              </span>
-              {(['ios', 'android', 'desktop', 'web'] as PlatformKind[]).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() =>
-                    kind === 'web' ? onOpen3dViewport() : setPlatformModal(kind)
-                  }
-                  className="cb-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border border-[var(--cb-border)] bg-[var(--cb-surface)] px-3 cb-label-md font-semibold text-[var(--cb-text-primary)] hover:bg-[var(--cb-subtle)] whitespace-nowrap cursor-pointer transition-colors"
-                >
-                  {platformMeta[kind].icon}
-                  <span>{platformMeta[kind].label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Clean Organized 2x2 Grid of Trending Game Visuals */}
-          <div className="lg:col-span-6 grid grid-cols-2 gap-3.5">
-            {TRENDING_GAMES.map((game) => (
-              <button
-                key={game.id}
-                type="button"
-                onClick={onOpen3dViewport}
-                className="cb-focus-ring group rounded-[12px] border border-[var(--cb-border)] bg-[var(--cb-surface)] overflow-hidden text-start hover:border-[var(--cb-text-muted)]/60 transition-colors cursor-pointer"
-              >
-                <div className="relative aspect-video w-full overflow-hidden border-b border-[var(--cb-border)]">
-                  <GameSceneThumbnail variant={game.variant} title={t(game.titleKey)} />
-                  <span className="cb-label-md absolute top-2 start-2 rounded-[6px] border border-[var(--cb-border)] bg-[var(--cb-surface)]/95 px-2 py-0.5 font-semibold text-[var(--cb-text-primary)] tabular-nums">
-                    {game.age}
-                  </span>
-                </div>
-                <div className="p-3">
-                  <div className="cb-heading-sm text-[var(--cb-text-primary)] truncate">
-                    {t(game.titleKey)}
-                  </div>
-                  <div className="cb-label-md text-[var(--cb-text-secondary)] truncate tabular-nums mt-0.5">
-                    {t(game.likesKey)} · {t(game.playersKey)}
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Trending Games Grid */}
-        <section id="trending" className="flex flex-col gap-5">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="text-start">
-              <h2 className="cb-heading-lg text-[var(--cb-text-primary)]">
-                {t('landing.trendingTitle')}
-              </h2>
-              <p className="cb-body-sm text-[var(--cb-text-secondary)] mt-1">
-                {t('landing.trendingSubtitle')}
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" size="lg" onClick={() => setSignUpOpen(true)}>
+              {t('preview.signUp')}
+            </Button>
             <Button
               variant="outline"
+              size="lg"
               onClick={onOpen3dViewport}
-              startIcon={<MonitorPlay size={16} aria-hidden="true" />}
+              startIcon={<MonitorPlay size={18} aria-hidden="true" />}
             >
               {t('app.open3dEngine')}
             </Button>
+            {onEnterPlatform && (
+              <Button variant="ghost" size="lg" onClick={onEnterPlatform}>
+                {t('landing.browseGames')}
+              </Button>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {TRENDING_GAMES.map((game) => (
-              <Card key={game.id} className="overflow-hidden flex flex-col">
-                <div className="relative aspect-video w-full overflow-hidden border-b border-[var(--cb-border)]">
-                  <GameSceneThumbnail variant={game.variant} title={t(game.titleKey)} />
-                  <div className="absolute top-2.5 start-2.5">
-                    <Badge variant="age">{game.age}</Badge>
-                  </div>
-                </div>
-                <div className="p-4 flex flex-1 flex-col justify-between gap-3 text-start">
-                  <div>
-                    <h3 className="cb-heading-sm text-[var(--cb-text-primary)] truncate">
-                      {t(game.titleKey)}
-                    </h3>
-                    <p className="cb-body-sm text-[var(--cb-text-secondary)] truncate">
-                      {t(game.authorKey)}
-                    </p>
-                    <p className="cb-label-md text-[var(--cb-text-secondary)] tabular-nums mt-1.5">
-                      {t(game.likesKey)} · {t(game.playersKey)}
-                    </p>
-                  </div>
-
-                  <Button
-                    variant="primary"
-                    fullWidth
-                    onClick={onOpen3dViewport}
-                    startIcon={
-                      <DirectionalIcon icon={Play} size={15} mirrorInRtl={false} />
-                    }
-                  >
-                    {t('preview.play')}
-                  </Button>
-                </div>
-              </Card>
+          {/* Platform download/launch links */}
+          <div id="platforms" className="flex flex-wrap items-center gap-2 pt-2">
+            <span className="cb-body-sm text-[var(--cb-text-muted)] me-1">
+              {t('landing.platformsLabel')}
+            </span>
+            {(['ios', 'android', 'desktop', 'web'] as PlatformKind[]).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() =>
+                  kind === 'web' ? onOpen3dViewport() : setPlatformModal(kind)
+                }
+                className="cb-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border border-[var(--cb-border)] bg-[var(--cb-surface)] px-3 cb-label-md font-semibold text-[var(--cb-text-primary)] hover:bg-[var(--cb-subtle)] whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {platformMeta[kind].icon}
+                <span>{platformMeta[kind].label}</span>
+              </button>
             ))}
           </div>
         </section>

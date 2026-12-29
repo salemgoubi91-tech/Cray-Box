@@ -109,7 +109,7 @@ export function InGameHudOverlay({
 
   const account = useOnboardingStore((s) => s.account);
   const ageBracket = account?.ageBracket ?? '13-17';
-  const username = account?.username ?? 'salem_91';
+  const username = account?.username || (locale === 'ar' ? 'زائر' : 'guest');
 
   const friends = useStage4Store((s) => s.friends);
   const partyMemberIds = useStage4Store((s) => s.partyMemberIds);
@@ -316,8 +316,8 @@ export function InGameHudOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 select-none">
-      {/* 1. Unified 44px Top Bar at logical start */}
-      <header className="pointer-events-auto fixed top-3 start-3 z-20 flex h-[44px] max-w-[calc(100vw-24px)] items-center gap-1 rounded-[10px] border border-white/15 bg-[#13141A]/78 px-1.5 text-white shadow-sm backdrop-blur-md">
+      {/* 1. Unified 44px Top Bar at logical start (safe-area aware) */}
+      <header className="pointer-events-auto fixed top-[max(12px,env(safe-area-inset-top,0px))] start-[max(12px,env(safe-area-inset-left,0px))] rtl:start-[max(12px,env(safe-area-inset-right,0px))] z-20 flex h-[44px] max-w-[calc(100vw-24px-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] items-center gap-1 rounded-[10px] border border-white/15 bg-[#13141A]/78 px-1.5 text-white shadow-sm backdrop-blur-md">
         <button
           type="button"
           onClick={() => setAppState(menuOpen ? 'playing' : 'paused')}
@@ -586,6 +586,10 @@ export function InGameHudOverlay({
         <MobileTouchHud
           onMove={onTouchMove}
           onJump={onTouchJump}
+          onInteract={() => {
+            onSendEmote('wave');
+            showToast(`${t('hud.interactTriggered')} · ${t(activeSlot.labelKey)}`);
+          }}
           onLookDelta={onTouchLookDelta}
           onZoomDelta={onZoomDelta}
         />
@@ -626,7 +630,7 @@ export function InGameHudOverlay({
 
       {/* Bottom HUD: Conditional Health Bar (ONLY when damaged) + 10-slot Hotbar */}
       {!menuOpen && (
-        <div className="pointer-events-none fixed bottom-3 inset-x-0 z-10 flex flex-col items-center gap-2 px-3">
+        <div className="pointer-events-none fixed bottom-[max(12px,env(safe-area-inset-bottom,0px))] inset-x-0 z-10 flex flex-col items-center gap-2 px-2 sm:px-3">
           {health < 100 && (
             <div
               role="progressbar"
@@ -647,7 +651,7 @@ export function InGameHudOverlay({
             </div>
           )}
 
-          <div className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-[10px] border border-white/15 bg-[#13141A]/78 p-1.5 backdrop-blur-md">
+          <div className="pointer-events-auto flex max-w-full items-center gap-0.5 sm:gap-1 overflow-x-auto rounded-[10px] border border-white/15 bg-[#13141A]/78 p-1 sm:p-1.5 backdrop-blur-md">
             {HOTBAR_SLOTS.map((slot, idx) => {
               const Icon = slot.icon;
               const isSelected = idx === activeSlotIdx;
@@ -659,7 +663,7 @@ export function InGameHudOverlay({
                   aria-label={`${slot.id} - ${t(slot.labelKey)}`}
                   aria-pressed={isSelected}
                   onClick={() => setActiveSlotIdx(idx)}
-                  className={`cb-focus-ring relative flex h-[44px] w-[44px] shrink-0 flex-col items-center justify-center rounded-[7px] border transition-colors cursor-pointer ${
+                  className={`cb-focus-ring relative flex h-[38px] w-[38px] sm:h-[44px] sm:w-[44px] shrink-0 flex-col items-center justify-center rounded-[7px] border transition-colors cursor-pointer ${
                     isSelected
                       ? 'border-[#00A8E8] bg-[#00A8E8]/25 text-white'
                       : 'border-transparent bg-white/5 text-white/75 hover:bg-white/12 hover:text-white'
@@ -668,21 +672,21 @@ export function InGameHudOverlay({
                   <span className="absolute top-0.5 start-1 text-[9px] font-semibold leading-none text-white/60 tabular-nums">
                     {slot.id}
                   </span>
-                  <Icon size={17} aria-hidden="true" />
+                  <Icon size={16} aria-hidden="true" />
                 </button>
               );
             })}
 
-            <div className="mx-0.5 h-7 w-px shrink-0 bg-white/15" aria-hidden="true" />
+            <div className="mx-0.5 h-6 sm:h-7 w-px shrink-0 bg-white/15" aria-hidden="true" />
 
             <button
               type="button"
               onClick={() => setEmoteWheelOpen((v) => !v)}
               title={t('hud.emoteHint')}
               aria-label={t('hud.emoteWheel')}
-              className="cb-focus-ring flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[7px] bg-white/5 text-white/85 hover:bg-white/15 cursor-pointer"
+              className="cb-focus-ring flex h-[38px] w-[38px] sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center rounded-[7px] bg-white/5 text-white/85 hover:bg-white/15 cursor-pointer"
             >
-              <Smile size={18} aria-hidden="true" />
+              <Smile size={17} aria-hidden="true" />
             </button>
           </div>
           <span className="sr-only">{t(activeSlot.labelKey)}</span>

@@ -38,13 +38,6 @@ interface MarketplaceDrawerProps {
   onRunEscrowRelease: (simulateDaysAhead: number) => Promise<void>;
 }
 
-const CREATOR_OPTIONS: Array<{ id: string; label: string }> = [
-  { id: 'creator_nadia', label: 'نادية · استوديو الأفق' },
-  { id: 'creator_omar', label: 'عمر · ورشة البكسل' },
-  { id: 'owner_courtyard', label: 'مالك الساحة المشمسة' },
-  { id: 'creator_cray', label: 'فريق Cray Box' },
-];
-
 const KIND_LABELS_AR: Record<LedgerTx['kind'], string> = {
   starter_grant: 'منحة بداية',
   primary_purchase: 'شراء من المتجر',
@@ -92,7 +85,6 @@ export function MarketplaceDrawer({
   const [filter, setFilter] = useState<CategoryFilter>('all');
   const [saleKind, setSaleKind] = useState<'direct' | 'in_game'>('direct');
   const [previewAssetId, setPreviewAssetId] = useState<string | null>(null);
-  const [selectedCreatorId, setSelectedCreatorId] = useState<string>('creator_nadia');
   const [calcPrice, setCalcPrice] = useState<number>(550);
   const [resaleDrafts, setResaleDrafts] = useState<Record<string, string>>({});
   const [passCheckResults, setPassCheckResults] = useState<Record<string, boolean | null>>({});
@@ -213,8 +205,8 @@ export function MarketplaceDrawer({
             data-testid={`store-tab-${id}`}
             onClick={() => {
               setTab(id);
-              if (id === 'creator') {
-                void onSelectCreator(selectedCreatorId);
+              if (id === 'creator' && economyUid) {
+                void onSelectCreator(economyUid);
               }
             }}
             className={`flex items-center justify-center gap-1 border-b-2 px-1 py-2.5 transition-colors ${
@@ -632,24 +624,14 @@ export function MarketplaceDrawer({
           <div className="flex flex-col gap-3">
             {/* Creator selector */}
             <div className="rounded-xl border border-white/12 bg-[#142740] p-3">
-              <label className="mb-1.5 block text-[11px] font-semibold text-[#cbd5e1]">
-                عرض لوحة أرباح المبدع
-              </label>
-              <select
-                value={selectedCreatorId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setSelectedCreatorId(id);
-                  void onSelectCreator(id);
-                }}
-                className="w-full rounded-lg border border-white/15 bg-[#0b1829] px-2.5 py-2 text-xs text-white"
-              >
-                {CREATOR_OPTIONS.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+              <div className="mb-1.5 text-[11px] font-semibold text-[#cbd5e1]">
+                ملخص الأرباح لحسابك الحالي
+              </div>
+              {!economyUid && (
+                <div className="rounded-lg bg-[#0f1f33] p-3 text-center text-[11px] text-[#9cb2c9]">
+                  لا يوجد حساب نشط حالياً لعرض الأرباح.
+                </div>
+              )}
 
               {economyCreatorSummary && (
                 <div className="mt-3 grid grid-cols-2 gap-2 text-center">

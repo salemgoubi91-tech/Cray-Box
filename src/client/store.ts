@@ -37,7 +37,7 @@ export interface MpEventLogItem {
   timestampMs: number;
 }
 
-export type AppRunState = 'loading' | 'title' | 'playing' | 'paused' | 'studio' | 'error';
+export type AppRunState = 'loading' | 'title' | 'playing' | 'paused' | 'error';
 
 export interface PlayerHudCoords {
   x: number;
@@ -230,7 +230,7 @@ export interface ClientStoreState {
 export const useClientStore = create<ClientStoreState>((set) => ({
   appState: 'loading',
   errorMessage: null,
-  placeName: 'Sunlit Courtyard',
+  placeName: 'CRAY BOX',
   nodeCount: 0,
   partCount: 0,
   dynamicCount: 0,
@@ -300,7 +300,7 @@ export const useClientStore = create<ClientStoreState>((set) => ({
   economyCreatorSummary: null,
   economyNotice: null,
 
-  activeGameId: 'sunlit-courtyard',
+  activeGameId: 'neutral-ground',
   hubGames: [],
   hubTotalPlayers: 0,
   hubFriendsPlaying: [],

@@ -5,7 +5,6 @@ import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { z } from 'zod';
 import {
   ClientWsMessageSchema,
   DEFAULT_GAME_ID,
@@ -37,14 +36,6 @@ import {
   SAFE_ECONOMY_ID_PATTERN,
 } from './src/shared/economySchemas.ts';
 import { HubRegistry } from './server/hubPlaces.ts';
-import { InMemoryStudioStore, StudioError } from './server/studioStore.ts';
-import { runIsolatedServerScript } from './server/scriptManager.ts';
-import {
-  CreateStudioPlaceRequestSchema,
-  PublishPlaceRequestSchema,
-  SaveDraftRequestSchema,
-  sanitizeAndStripPlaceDocument,
-} from './src/shared/studioSchemas.ts';
 import {
   GameGenreSchema,
   GameSortModeSchema,
@@ -62,7 +53,6 @@ const rateLimiter = new InMemoryRateLimiter();
 const ticketSigner = new TicketSigner(process.env.TICKET_SECRET);
 const economyStore = new InMemoryEconomyStore();
 const hubRegistry = new HubRegistry();
-const studioStore = new InMemoryStudioStore(hubRegistry);
 const pendingAvatars = new Map<string, AvatarConfig>();
 
 function logServer(level: 'info' | 'warn' | 'error', scope: string, message: string, data?: Record<string, unknown>): void {
@@ -122,7 +112,6 @@ async function startServer(): Promise<void> {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     next();
   });
-  app.use('/api/studio', express.json({ limit: '2mb' }));
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -474,166 +463,6 @@ async function startServer(): Promise<void> {
       res.json(summary);
     } catch (err) {
       handleEconomyError(res, err);
-    }
-  });
-
-  // ---- Stage 7: Studio Places, Validation, Stripping & Immutable Publishing ----
-  const handleStudioError = (res: express.Response, err: unknown): void => {
-    if (err instanceof StudioError) {
-      res.status(err.httpStatus).json({ error: err.message, code: err.code });
-      return;
-    }
-    logServer('error', 'studio', 'Unexpected studio error', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-    res.status(500).json({ error: 'حدث خطأ داخلي في استوديو الإنشاء.' });
-  };
-
-  app.get('/api/studio/places', (req, res) => {
-    const rawOwner = typeof req.query.ownerId === 'string' ? req.query.ownerId : '';
-    if (!/^[a-zA-Z0-9_-]{3,128}$/.test(rawOwner)) {
-      res.status(400).json({ error: 'معرّف المالك غير صالح.' });
-      return;
-    }
-    res.json({ places: studioStore.listPlacesByOwner(rawOwner) });
-  });
-
-  app.post('/api/studio/places', (req, res) => {
-    const parsed = CreateStudioPlaceRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'بيانات إنشاء المكان غير صالحة.' });
-      return;
-    }
-    try {
-      const bundle = studioStore.createPlace(parsed.data);
-      res.status(201).json(bundle);
-    } catch (err) {
-      handleStudioError(res, err);
-    }
-  });
-
-  app.get('/api/studio/places/:placeId', (req, res) => {
-    const { placeId } = req.params;
-    const rawOwner = typeof req.query.ownerId === 'string' ? req.query.ownerId : '';
-    if (!SAFE_ID_PATTERN.test(placeId) || !/^[a-zA-Z0-9_-]{3,128}$/.test(rawOwner)) {
-      res.status(400).json({ error: 'معرّف المكان أو المالك غير صالح.' });
-      return;
-    }
-    try {
-      const bundle = studioStore.getBundle(placeId, rawOwner);
-      res.json(bundle);
-    } catch (err) {
-      handleStudioError(res, err);
-    }
-  });
-
-  app.put('/api/studio/places/:placeId', (req, res) => {
-    const { placeId } = req.params;
-    if (!SAFE_ID_PATTERN.test(placeId)) {
-      res.status(400).json({ error: 'معرّف المكان غير صالح.' });
-      return;
-    }
-    const parsed = SaveDraftRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'بيانات حفظ المسودة غير صالحة.' });
-      return;
-    }
-    try {
-      const bundle = studioStore.saveDraft(placeId, parsed.data);
-      res.json(bundle);
-    } catch (err) {
-      handleStudioError(res, err);
-    }
-  });
-
-  app.post('/api/studio/places/:placeId/publish', (req, res) => {
-    const { placeId } = req.params;
-    if (!SAFE_ID_PATTERN.test(placeId)) {
-      res.status(400).json({ error: 'معرّف المكان غير صالح.' });
-      return;
-    }
-    const parsed = PublishPlaceRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'بيانات نشر المكان غير صالحة.' });
-      return;
-    }
-    try {
-      const result = studioStore.publishPlace(placeId, parsed.data);
-      logServer('info', 'studio', 'Published place version', {
-        placeId,
-        gameId: result.listing.id,
-        version: result.version.versionLabel,
-        strippedCount: result.version.strippedPropertiesCount,
-      });
-      res.status(201).json(result);
-    } catch (err) {
-      handleStudioError(res, err);
-    }
-  });
-
-  app.get('/api/studio/places/:placeId/versions', (req, res) => {
-    const { placeId } = req.params;
-    const rawOwner = typeof req.query.ownerId === 'string' ? req.query.ownerId : '';
-    if (!SAFE_ID_PATTERN.test(placeId) || !/^[a-zA-Z0-9_-]{3,128}$/.test(rawOwner)) {
-      res.status(400).json({ error: 'معرّف المكان أو المالك غير صالح.' });
-      return;
-    }
-    try {
-      const versions = studioStore.listVersions(placeId, rawOwner);
-      res.json({ versions });
-    } catch (err) {
-      handleStudioError(res, err);
-    }
-  });
-
-  const RunStudioScriptSchema = z.object({
-    ownerId: z.string().regex(/^[a-zA-Z0-9_-]{3,128}$/),
-    scriptName: z.string().trim().min(1).max(80).default('ServerScript'),
-    source: z.string().max(65536),
-    rawDocument: z.unknown().optional(),
-  });
-
-  app.post('/api/studio/places/:placeId/run-script', async (req, res) => {
-    const { placeId } = req.params;
-    if (!SAFE_ID_PATTERN.test(placeId)) {
-      res.status(400).json({ error: 'معرّف المكان غير صالح.' });
-      return;
-    }
-    const parsed = RunStudioScriptSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'بيانات تشغيل السكربت غير صالحة.' });
-      return;
-    }
-    try {
-      const bundle = studioStore.getBundle(placeId, parsed.data.ownerId);
-      let targetDoc = bundle.draft;
-      if (parsed.data.rawDocument !== undefined) {
-        const sanitized = sanitizeAndStripPlaceDocument(parsed.data.rawDocument);
-        if (!sanitized.ok) {
-          res.status(400).json({ error: sanitized.error });
-          return;
-        }
-        targetDoc = sanitized.doc;
-      }
-      const result = await runIsolatedServerScript({
-        doc: targetDoc,
-        source: parsed.data.source,
-        scriptName: `${parsed.data.scriptName}.ts`,
-        mode: 'studio',
-        isolatedWasm: true,
-        player: {
-          id: bundle.meta.ownerId,
-          displayName: bundle.meta.ownerName,
-          username: bundle.meta.ownerId.toLowerCase().slice(0, 20),
-          isGuest: false,
-          x: 0,
-          y: 0.5,
-          z: 10,
-        },
-      });
-      res.json(result);
-    } catch (err) {
-      handleStudioError(res, err);
     }
   });
 

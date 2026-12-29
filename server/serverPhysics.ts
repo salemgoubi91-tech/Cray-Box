@@ -1,6 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { getNeutralGroundJson } from '../src/scene-format/neutralGround.ts';
 import { deserializePlace } from '../src/scene-format/serializer.ts';
 import type { PartNode, SpawnLocationNode } from '../src/scene-format/schema.ts';
 import type { Vec3 } from '../src/shared/math.ts';
@@ -15,9 +14,17 @@ export function ensureServerRapier(): Promise<void> {
   return rapierServerInit;
 }
 
-const CHAR_RADIUS = 0.45;
-const CHAR_HALF_HEIGHT = 0.65;
-const FEET_TO_CENTER = 1.1;
+import {
+  CHARACTER_COLLIDER_DIMENSIONS,
+  deriveBoundedColliderDimensions,
+  type RawCharacterScales,
+} from '../src/shared/characterConfig.ts';
+
+export const SERVER_CHARACTER_DIMENSIONS = CHARACTER_COLLIDER_DIMENSIONS;
+
+const CHAR_RADIUS = SERVER_CHARACTER_DIMENSIONS.radius;
+const CHAR_HALF_HEIGHT = SERVER_CHARACTER_DIMENSIONS.halfHeight;
+const FEET_TO_CENTER = SERVER_CHARACTER_DIMENSIONS.feetToCenter;
 
 function eulerToQuat(rot: Vec3): { x: number; y: number; z: number; w: number } {
   const c1 = Math.cos(rot.x / 2);
@@ -51,20 +58,12 @@ interface ServerPlayerBody {
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
   controller: RAPIER.KinematicCharacterController;
-}
-
-let cachedPlaceJson: string | null = null;
-
-function loadSamplePlaceJson(): string {
-  if (!cachedPlaceJson) {
-    const filePath = path.resolve(process.cwd(), 'src/scene-format/place.json');
-    cachedPlaceJson = fs.readFileSync(filePath, 'utf8');
-  }
-  return cachedPlaceJson;
+  feetToCenter: number;
 }
 
 /**
- * Headless Rapier3D physics world matching the static geometry of place.json.
+ * Headless Rapier3D physics world matching the static geometry of the active scene
+ * (or a bare neutral ground plane when no custom scene is loaded).
  * Drives authoritative collision resolution and anti-noclip checks on the server.
  */
 export class ServerPhysicsWorld {
@@ -74,7 +73,7 @@ export class ServerPhysicsWorld {
   private readonly players = new Map<string, ServerPlayerBody>();
 
   constructor(placeJson?: string) {
-    const model = deserializePlace(placeJson ?? loadSamplePlaceJson());
+    const model = deserializePlace(placeJson ?? getNeutralGroundJson());
     this.gravity = model.environment.gravity || DEFAULT_MOVEMENT_LIMITS.gravity;
     this.world = new RAPIER.World({ x: 0, y: -this.gravity, z: 0 });
 
@@ -111,7 +110,14 @@ export class ServerPhysicsWorld {
     this.world.step();
   }
 
-  public addPlayer(playerId: string, spawnOffset = { x: 0, z: 0 }): Vec3 {
+  public addPlayer(
+    playerId: string,
+    spawnOffset = { x: 0, z: 0 },
+    trustedAvatarScales?: Partial<RawCharacterScales>,
+  ): Vec3 {
+    const dims = trustedAvatarScales
+      ? deriveBoundedColliderDimensions(trustedAvatarScales)
+      : { radius: CHAR_RADIUS, halfHeight: CHAR_HALF_HEIGHT, feetToCenter: FEET_TO_CENTER };
     const pos: Vec3 = {
       x: this.spawnPosition.x + spawnOffset.x,
       y: this.spawnPosition.y,
@@ -120,12 +126,12 @@ export class ServerPhysicsWorld {
     const body = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
         pos.x,
-        pos.y + FEET_TO_CENTER,
+        pos.y + dims.feetToCenter,
         pos.z,
       ),
     );
     const collider = this.world.createCollider(
-      RAPIER.ColliderDesc.capsule(CHAR_HALF_HEIGHT, CHAR_RADIUS).setFriction(0).setRestitution(0),
+      RAPIER.ColliderDesc.capsule(dims.halfHeight, dims.radius).setFriction(0).setRestitution(0),
       body,
     );
     const controller = this.world.createCharacterController(0.04);
@@ -137,7 +143,7 @@ export class ServerPhysicsWorld {
     controller.setApplyImpulsesToDynamicBodies(true);
     controller.setCharacterMass(65);
 
-    this.players.set(playerId, { body, collider, controller });
+    this.players.set(playerId, { body, collider, controller, feetToCenter: dims.feetToCenter });
     return pos;
   }
 
@@ -171,7 +177,7 @@ export class ServerPhysicsWorld {
     this.world.propagateModifiedBodyPositionsToColliders();
 
     return {
-      feetPosition: { x: nextX, y: nextY - FEET_TO_CENTER, z: nextZ },
+      feetPosition: { x: nextX, y: nextY - entry.feetToCenter, z: nextZ },
       grounded: entry.controller.computedGrounded(),
     };
   }
@@ -179,7 +185,7 @@ export class ServerPhysicsWorld {
   public teleportPlayer(playerId: string, feetPos: Vec3): void {
     const entry = this.players.get(playerId);
     if (!entry) return;
-    const target = { x: feetPos.x, y: feetPos.y + FEET_TO_CENTER, z: feetPos.z };
+    const target = { x: feetPos.x, y: feetPos.y + entry.feetToCenter, z: feetPos.z };
     entry.body.setTranslation(target, true);
     entry.body.setNextKinematicTranslation(target);
     this.world.propagateModifiedBodyPositionsToColliders();

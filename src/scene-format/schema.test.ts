@@ -1,16 +1,66 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { DataModel, SceneFormatError } from './datamodel';
-import { serializePlace, deserializePlace } from './serializer';
-import { buildSamplePlaceDocument } from './sampleGenerator';
-import { NodeClassNameSchema, PlaceDocument } from './schema';
+import { DataModel, SceneFormatError } from './datamodel.ts';
+import { serializePlace, deserializePlace } from './serializer.ts';
+import { buildNeutralGroundDocument } from './neutralGround.ts';
+import { NodeClassNameSchema, PlaceDocument } from './schema.ts';
 
-const placeJsonPath = path.resolve(process.cwd(), 'src/scene-format/place.json');
+function buildFixtureDocument(): PlaceDocument {
+  const base = buildNeutralGroundDocument();
+  const folderId = 'cb888888-0000-4000-8000-000000000001';
+  const modelId = 'cb888888-0000-4000-8000-000000000002';
+  const attachId = 'cb888888-0000-4000-8000-000000000003';
+  const scriptId = 'cb888888-0000-4000-8000-000000000004';
+  return {
+    ...base,
+    name: 'Schema Test Fixture',
+    nodes: [
+      ...base.nodes,
+      {
+        id: folderId,
+        className: 'Folder',
+        name: 'TestFolder',
+        parentId: base.rootId,
+        attributes: {},
+        tags: [],
+      },
+      {
+        id: modelId,
+        className: 'Model',
+        name: 'TestModel',
+        parentId: folderId,
+        primaryPartId: null,
+        attributes: {},
+        tags: [],
+      },
+      {
+        id: attachId,
+        className: 'Attachment',
+        name: 'TestAttachment',
+        parentId: modelId,
+        attachmentPoint: 'Custom',
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0 },
+        attributes: {},
+        tags: [],
+      },
+      {
+        id: scriptId,
+        className: 'Script',
+        name: 'TestScript',
+        parentId: base.rootId,
+        scriptType: 'server',
+        source: '',
+        enabled: true,
+        attributes: {},
+        tags: [],
+      },
+    ],
+  };
+}
 
-test('sample place.json round-trips identically through serialize and deserialize', () => {
-  const rawJson = fs.readFileSync(placeJsonPath, 'utf8');
+test('neutral ground document round-trips identically through serialize and deserialize', () => {
+  const rawJson = JSON.stringify(buildNeutralGroundDocument());
   const model1 = deserializePlace(rawJson);
   const serialized1 = serializePlace(model1, false);
   const model2 = deserializePlace(serialized1);
@@ -19,11 +69,11 @@ test('sample place.json round-trips identically through serialize and deserializ
   assert.equal(serialized1, serialized2);
   assert.equal(model1.size, model2.size);
   assert.equal(model1.id, model2.id);
-  assert.equal(model1.name, 'Sunlit Courtyard');
+  assert.equal(model1.name, 'CRAY BOX');
 });
 
-test('sample place contains every required DataModel className', () => {
-  const doc = buildSamplePlaceDocument();
+test('fixture document contains every required DataModel className', () => {
+  const doc = buildFixtureDocument();
   const model = DataModel.fromDocument(doc);
   const foundClasses = new Set(model.toDocument().nodes.map((n) => n.className));
 
@@ -31,13 +81,13 @@ test('sample place contains every required DataModel className', () => {
     assert.equal(
       foundClasses.has(expected),
       true,
-      `Expected className "${expected}" to exist in sample place.json`,
+      `Expected className "${expected}" to exist in fixture document`,
     );
   }
 });
 
 test('DataModel tree traversal and mutations preserve parent-child invariants', () => {
-  const model = DataModel.fromDocument(buildSamplePlaceDocument());
+  const model = DataModel.fromDocument(buildFixtureDocument());
   const initialCount = model.size;
   const folderId = 'cb999999-0000-4000-8000-000000000001';
   const childPartId = 'cb999999-0000-4000-8000-000000000002';
@@ -90,7 +140,7 @@ test('deserializePlace rejects malformed JSON, duplicate UUIDs, and cycles', () 
     return err instanceof SceneFormatError && err.code === 'INVALID_JSON';
   });
 
-  const base = buildSamplePlaceDocument();
+  const base = buildFixtureDocument();
   const dupDoc: PlaceDocument = {
     ...base,
     nodes: [...base.nodes, base.nodes[1]],

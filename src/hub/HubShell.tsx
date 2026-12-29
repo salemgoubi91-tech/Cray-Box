@@ -2,12 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   Award,
   Check,
-  Coins,
   Copy,
   Eye,
   Flame,
   Gamepad2,
-  Hammer,
   Play,
   RefreshCw,
   Search,
@@ -35,7 +33,6 @@ interface HubShellProps {
   onOpenAvatar: () => void;
   onOpenStore: () => void;
   onOpenAccount: () => void;
-  onOpenStudio: () => void;
 }
 
 const GENRE_FILTERS: Array<{ id: GameGenre | 'all'; label: string }> = [
@@ -71,7 +68,6 @@ export function HubShell({
   onOpenAvatar,
   onOpenStore,
   onOpenAccount,
-  onOpenStudio,
 }: HubShellProps) {
   const [sortBy, setSortBy] = useState<GameSortMode>('players');
   const [genre, setGenre] = useState<GameGenre | 'all'>('all');
@@ -85,7 +81,6 @@ export function HubShell({
   const hubFriendsPlaying = useClientStore((s) => s.hubFriendsPlaying);
   const hubLoading = useClientStore((s) => s.hubLoading);
   const hubError = useClientStore((s) => s.hubError);
-  const economySpendable = useClientStore((s) => s.economyBalances.spendable);
   const economyCatalog = useClientStore((s) => s.economyCatalog);
   const economyGamePasses = useClientStore((s) => s.economyGamePasses);
   const userProfile = useClientStore((s) => s.userProfile);
@@ -165,29 +160,12 @@ export function HubShell({
         <nav className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            data-testid="hub-nav-studio"
-            onClick={onOpenStudio}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-[#34d399]/35 bg-[#0e2e2a] px-2.5 text-xs font-semibold text-[#6ee7b7] transition-colors hover:bg-[#134039]"
-          >
-            <Hammer className="h-4 w-4" />
-            <span className="hidden sm:inline">الاستوديو</span>
-          </button>
-
-          <button
-            type="button"
             data-testid="hub-nav-store"
             onClick={onOpenStore}
             className="flex h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-[#152c46] px-2.5 text-xs font-semibold text-[#f4f7fb] transition-colors hover:bg-[#1d3959]"
           >
             <ShoppingBag className="h-4 w-4 text-[#fcd34d]" />
             <span className="hidden sm:inline">المتجر</span>
-            <span
-              dir="ltr"
-              className="hidden items-center gap-1 font-mono text-[11px] text-[#fcd34d] md:inline-flex"
-            >
-              <span>{economySpendable}</span>
-              <span>CB</span>
-            </span>
           </button>
 
           <button
@@ -247,16 +225,18 @@ export function HubShell({
                   {hubGames.length}
                 </div>
               </div>
-              <button
-                type="button"
-                data-start="true"
-                data-testid="hub-quick-play-btn"
-                onClick={() => void triggerPlay('sunlit-courtyard')}
-                className="flex h-12 items-center gap-2 rounded-xl bg-[#f59e0b] px-5 text-sm font-bold text-[#102033] shadow-lg transition-transform hover:scale-[1.02] hover:bg-[#fbbf24]"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                <span>العب الآن</span>
-              </button>
+              {hubGames.length > 0 && (
+                <button
+                  type="button"
+                  data-start="true"
+                  data-testid="hub-quick-play-btn"
+                  onClick={() => void triggerPlay(hubGames[0]!.id)}
+                  className="flex h-12 items-center gap-2 rounded-xl bg-[#f59e0b] px-5 text-sm font-bold text-[#102033] shadow-lg transition-transform hover:scale-[1.02] hover:bg-[#fbbf24]"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>العب الآن</span>
+                </button>
+              )}
             </div>
           </section>
 
@@ -442,26 +422,15 @@ export function HubShell({
 
           {hubGames.length === 0 && !hubLoading && (
             <div className="rounded-xl border border-dashed border-white/15 p-8 text-center text-sm text-[#9cb2c9]">
-              لا توجد ألعاب مطابقة للبحث الحالي. جرّب مسح الفلتر أو البحث بكلمة أخرى.
+              لا توجد عوالم أو خرائط متاحة حالياً.
             </div>
           )}
 
-          {/* Bottom compact balance reminder */}
+          {/* Bottom compact engine note */}
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-[11px] text-[#8fa7c2]">
             <span className="flex items-center gap-1.5">
               <TrendingUp className="h-3.5 w-3.5 text-[#5eead4]" />
-              <span>محرك موحّد: كل لعبة تُحمّل من ملف Scene DataModel الخاص بها</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Coins className="h-3.5 w-3.5 text-[#fcd34d]" />
-              <span>رصيدك الافتراضي:</span>
-              <span
-                dir="ltr"
-                className="inline-flex items-center gap-1 font-mono font-bold text-[#fcd34d]"
-              >
-                <span>{economySpendable}</span>
-                <span>CB</span>
-              </span>
+              <span>محرك ثلاثي الأبعاد موحّد</span>
             </span>
           </footer>
         </div>

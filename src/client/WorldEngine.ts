@@ -9,8 +9,9 @@ import { ProceduralAudio } from './audio';
 import { parseGlbAccessory } from './avatar/accessories';
 import { ModularAvatar } from './avatar/modularRig';
 import { AvatarAttachmentSlot, AvatarConfig } from './avatar/schema';
+import { computeAvatarCameraFraming, CameraFraming } from './cameraFraming';
+import { isMobileRenderProfile } from './deviceProfile';
 import {
-  clampOrbitDistance,
   clampOrbitPitch,
   computeCameraRelativeMove,
   computeTargetFacingYaw,
@@ -178,12 +179,13 @@ export class WorldEngine {
   private lastMoveVec: { x: number; z: number } = { x: 0, z: 0 };
   private characterYaw = 0;
   private orbitYaw = 0;
-  private orbitPitch = 0.34;
-  private orbitDistance = 9.5;
-  private smoothCamPullDist = 9.5;
-  private smoothCamPos = new THREE.Vector3(0, 5, 19);
-  private smoothLookAt = new THREE.Vector3(0, 1.8, 10);
+  private orbitPitch = 0.26;
+  private orbitDistance = 7.35;
+  private smoothCamPullDist = 7.35;
+  private smoothCamPos = new THREE.Vector3(0, 3.2, 17);
+  private smoothLookAt = new THREE.Vector3(0, 1.155, 10);
   private editorCamBlend = 0;
+  private lastFramedAvatarHeight = 1.75;
 
   // Pointer drag state (orbit camera on desktop & touch fallback)
   private draggingOrbit = false;
@@ -203,32 +205,46 @@ export class WorldEngine {
   private shiftLock = false;
   private lastEditorOpen = false;
   private savedPlayOrbitYaw = 0;
-  private savedPlayOrbitPitch = 0.34;
-  private savedPlayOrbitDistance = 9.5;
+  private savedPlayOrbitPitch = 0.26;
+  private savedPlayOrbitDistance = 7.35;
 
   private readonly isPlaytest: boolean;
+  private readonly autostartMode: boolean;
+  private readonly isMobileQuality: boolean;
 
   constructor(
     container: HTMLElement,
     initialModel: DataModel,
-    options?: { playtest?: boolean },
+    options?: { playtest?: boolean; autostart?: boolean },
   ) {
     this.container = container;
     this.model = initialModel;
     this.isPlaytest = options?.playtest === true;
+    this.autostartMode = options?.autostart === true;
+    this.isMobileQuality = isMobileRenderProfile();
     this.isSoftwareGl = detectSoftwareWebGL();
     this.audio = new ProceduralAudio();
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: !this.isSoftwareGl && !this.isMobileQuality,
+        powerPreference: this.isMobileQuality ? 'default' : 'high-performance',
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `تعذر تهيئة الرسوميات ثلاثية الأبعاد (WebGL) على هذا المتصفح أو الجهاز. (${detail})`,
+      );
+    }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = initialModel.environment.exposure;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileQuality ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobileQuality
+      ? THREE.PCFShadowMap
+      : THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -284,6 +300,7 @@ export class WorldEngine {
 
       if (state.showAvatarEditor !== this.lastEditorOpen) {
         this.lastEditorOpen = state.showAvatarEditor;
+        const framing = this.getCameraFraming();
         if (state.showAvatarEditor) {
           this.savedPlayOrbitYaw = this.orbitYaw;
           this.savedPlayOrbitPitch = this.orbitPitch;
@@ -291,12 +308,15 @@ export class WorldEngine {
           // Swing camera cleanly to a 3/4 front view of the avatar's -Z face
           this.orbitYaw = this.characterYaw + Math.PI - 0.24;
           this.orbitPitch = 0.14;
-          this.orbitDistance = this.container.clientWidth < 768 ? 7.6 : 4.9;
+          this.orbitDistance = framing.editorDistance;
           this.clearHeldInputs();
         } else {
           this.orbitYaw = this.savedPlayOrbitYaw;
           this.orbitPitch = this.savedPlayOrbitPitch;
-          this.orbitDistance = this.savedPlayOrbitDistance;
+          this.orbitDistance = Math.max(
+            framing.minDistance,
+            Math.min(framing.maxDistance, this.savedPlayOrbitDistance),
+          );
         }
       }
 
@@ -326,14 +346,18 @@ export class WorldEngine {
       }
 
       const autostart =
-        typeof window !== 'undefined' &&
-        new URLSearchParams(window.location.search).get('autostart') === '1';
+        this.autostartMode ||
+        (typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('autostart') === '1');
 
       const initialRunState: AppRunState = this.isPlaytest || autostart ? 'playing' : 'title';
       this.lastState = initialRunState;
       if (!this.isPlaytest) {
         document.body.dataset.state = initialRunState;
         useClientStore.getState().setAppState(initialRunState);
+        if (initialRunState === 'playing') {
+          this.snapCameraNearCharacter();
+        }
       }
 
       this.lastTimeMs = performance.now();
@@ -434,7 +458,8 @@ export class WorldEngine {
         sun.position.set(lightNode.position.x, lightNode.position.y, lightNode.position.z);
         if (lightNode.castShadow && !this.isSoftwareGl) {
           sun.castShadow = true;
-          sun.shadow.mapSize.set(1024, 1024);
+          const shadowSize = this.isMobileQuality ? 512 : 1024;
+          sun.shadow.mapSize.set(shadowSize, shadowSize);
           sun.shadow.camera.near = 4;
           sun.shadow.camera.far = 140;
           const d = 46;
@@ -592,10 +617,20 @@ export class WorldEngine {
     this.snapCameraNearCharacter();
   }
 
+  private getCameraFraming(): CameraFraming {
+    return computeAvatarCameraFraming({
+      height: this.character.getTotalHeight(),
+      width: this.character.getBodyWidth(),
+      fovDeg: this.camera.fov,
+      isNarrow: this.container.clientWidth < 768,
+    });
+  }
+
   public resetCamera(): void {
+    const framing = this.getCameraFraming();
     this.orbitYaw = this.characterYaw;
-    this.orbitPitch = 0.34;
-    this.orbitDistance = 9.5;
+    this.orbitPitch = 0.26;
+    this.orbitDistance = framing.defaultDistance;
     this.audio.playClick();
   }
 
@@ -609,7 +644,26 @@ export class WorldEngine {
   }
 
   public setAvatarConfig(config: AvatarConfig): void {
+    const prevHeight = this.lastFramedAvatarHeight || this.character.getTotalHeight();
     this.character.setConfig(config);
+    const nextHeight = this.character.getTotalHeight();
+    const framing = this.getCameraFraming();
+    // Proportionally rescale camera distance when avatar height changes so framing stays consistent
+    if (prevHeight > 0 && Math.abs(nextHeight - prevHeight) > 0.01) {
+      const ratio = nextHeight / prevHeight;
+      this.orbitDistance = Math.max(
+        framing.minDistance,
+        Math.min(framing.maxDistance, this.orbitDistance * ratio),
+      );
+      this.savedPlayOrbitDistance = Math.max(
+        framing.minDistance,
+        Math.min(framing.maxDistance, this.savedPlayOrbitDistance * ratio),
+      );
+    }
+    if (useClientStore.getState().showAvatarEditor) {
+      this.orbitDistance = framing.editorDistance;
+    }
+    this.lastFramedAvatarHeight = nextHeight;
     useClientStore
       .getState()
       .setAvatarRuntimeInfo(
@@ -853,13 +907,22 @@ export class WorldEngine {
   }
 
   public applyCameraZoomDelta(delta: number): void {
-    this.orbitDistance = clampOrbitDistance(this.orbitDistance + delta);
+    const framing = this.getCameraFraming();
+    this.orbitDistance = Math.max(
+      framing.minDistance,
+      Math.min(framing.maxDistance, this.orbitDistance + delta),
+    );
   }
 
   private snapCameraNearCharacter(): void {
     const feet = this.physics?.getCharacterFeetPosition() ?? this.spawnPosition;
+    const framing = this.getCameraFraming();
+    this.orbitDistance = Math.max(
+      framing.minDistance,
+      Math.min(framing.maxDistance, this.orbitDistance || framing.defaultDistance),
+    );
     this.smoothCamPullDist = this.orbitDistance;
-    this.smoothLookAt.set(feet.x, feet.y + 1.8, feet.z);
+    this.smoothLookAt.set(feet.x, feet.y + framing.playTargetY, feet.z);
     const cosP = Math.cos(this.orbitPitch);
     this.smoothCamPos.set(
       this.smoothLookAt.x + Math.sin(this.orbitYaw) * cosP * this.orbitDistance,
@@ -1031,7 +1094,7 @@ export class WorldEngine {
 
   private readonly onWheel = (e: WheelEvent): void => {
     if (!this.isPlaytest && useClientStore.getState().appState !== 'playing') return;
-    this.orbitDistance = clampOrbitDistance(this.orbitDistance + e.deltaY * 0.008);
+    this.applyCameraZoomDelta(e.deltaY * 0.008);
   };
 
   private readonly onContextMenu = (e: MouseEvent): void => {
@@ -1348,21 +1411,19 @@ export class WorldEngine {
       this.contactShadowMesh.visible = false;
     }
 
-    // Third-person orbit camera (locked cleanly to character position to eliminate lag jitter)
+    // Third-person orbit camera derived strictly from active avatar height & width
     const isEditorOpen = storeState.showAvatarEditor;
     const targetEditorBlend = isEditorOpen ? 1 : 0;
     this.editorCamBlend += (targetEditorBlend - this.editorCamBlend) * (1 - Math.exp(-14 * dt));
-    const isNarrow = this.container.clientWidth < 768;
-    const avatarHeight = this.character.getTotalHeight();
+    const framing = this.getCameraFraming();
     const camRightX = Math.cos(this.orbitYaw);
     const camRightZ = -Math.sin(this.orbitYaw);
 
-    const playSide = this.shiftLock ? 1.15 : 0;
-    const editorSide = isNarrow ? 0 : 0.72;
+    const playSide = this.shiftLock ? framing.shiftLockSideOffset : 0;
+    const editorSide = framing.editorSideOffset;
     const sideOffset = playSide + (editorSide - playSide) * this.editorCamBlend;
-    const playTargetY = 1.95;
-    const editorTargetY = avatarHeight * 0.56 + (isNarrow ? -1.15 : 0);
-    const targetYOffset = playTargetY + (editorTargetY - playTargetY) * this.editorCamBlend;
+    const targetYOffset =
+      framing.playTargetY + (framing.editorTargetY - framing.playTargetY) * this.editorCamBlend;
 
     this._tmpCamTarget.set(
       currentFeet.x + camRightX * sideOffset,
@@ -1376,11 +1437,11 @@ export class WorldEngine {
     const cosY = Math.cos(this.orbitYaw);
 
     this._tmpRayDir.set(sinY * cosP, sinP, cosY * cosP).normalize();
-    const desiredDist = isEditorOpen
-      ? isNarrow
-        ? Math.max(this.orbitDistance, 7.6)
-        : Math.min(this.orbitDistance, 6.2)
-      : this.orbitDistance;
+    const clampedPlayDist = Math.max(
+      framing.minDistance,
+      Math.min(framing.maxDistance, this.orbitDistance),
+    );
+    const desiredDist = isEditorOpen ? framing.editorDistance : clampedPlayDist;
     const safeDist = physics.castCameraPullIn(
       { x: this._tmpCamTarget.x, y: this._tmpCamTarget.y, z: this._tmpCamTarget.z },
       { x: this._tmpRayDir.x, y: this._tmpRayDir.y, z: this._tmpRayDir.z },
@@ -1390,8 +1451,9 @@ export class WorldEngine {
     this.smoothCamPullDist += (safeDist - this.smoothCamPullDist) * (1 - Math.exp(-pullRate * dt));
 
     this._tmpDesiredCam.copy(this._tmpCamTarget).addScaledVector(this._tmpRayDir, this.smoothCamPullDist);
-    // Keep camera slightly above ground terrain
-    if (this._tmpDesiredCam.y < 0.85) this._tmpDesiredCam.y = 0.85;
+    // Keep camera safely above ground relative to character feet
+    const minCamY = currentFeet.y + framing.minCameraYAboveFeet;
+    if (this._tmpDesiredCam.y < minCamY) this._tmpDesiredCam.y = minCamY;
 
     this.smoothLookAt.copy(this._tmpCamTarget);
     this.smoothCamPos.copy(this._tmpDesiredCam);
@@ -1443,11 +1505,6 @@ export class WorldEngine {
 
   private tick(): void {
     if (this.disposed) return;
-    if (!this.isPlaytest && this.lastState === 'studio') {
-      this.lastTimeMs = performance.now();
-      this.frameId = window.setTimeout(() => this.tick(), 250);
-      return;
-    }
     const now = performance.now();
     const rawDt = (now - this.lastTimeMs) / 1000;
     this.lastTimeMs = now;

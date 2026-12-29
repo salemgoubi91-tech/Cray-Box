@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef } from 'react';
-import { loadSamplePlace } from '../scene-format/loadSamplePlace';
+import { createNeutralGroundModel } from '../scene-format/neutralGround';
 import { AvatarAttachmentSlot, AvatarConfig } from './avatar/schema';
 import { AuthSync } from '../hub/AuthProvider';
 import { InGameHudOverlay } from '../components/hud/InGameHudOverlay';
+import { isTouchCapableDevice } from './deviceProfile';
 import { MultiplayerClient } from './multiplayer/mpClient';
 import { useClientStore } from './store';
 import { WorldEngine } from './WorldEngine';
@@ -37,6 +38,7 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
   const engineRef = useRef<WorldEngine | null>(null);
   const mpClientRef = useRef<MultiplayerClient | null>(null);
   const mpAutoJoinedRef = useRef(false);
+  const errorMessage = useClientStore((s) => s.errorMessage);
 
   const connectMultiplayer = useCallback((roomId?: string, gameIdOverride?: string) => {
     const client = mpClientRef.current;
@@ -85,13 +87,11 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
     if (!mount) return;
 
     const checkTouchOrMobile = (): void => {
-      const isTouch =
-        window.matchMedia('(pointer: coarse)').matches ||
-        navigator.maxTouchPoints > 0 ||
-        window.innerWidth < 768;
-      useClientStore.getState().setIsTouchDevice(isTouch);
+      useClientStore.getState().setIsTouchDevice(isTouchCapableDevice());
     };
     checkTouchOrMobile();
+    const coarseMq = window.matchMedia?.('(pointer: coarse)');
+    coarseMq?.addEventListener?.('change', checkTouchOrMobile);
     window.addEventListener('resize', checkTouchOrMobile);
 
     const mpClient = new MultiplayerClient({
@@ -243,8 +243,8 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
 
     let engine: WorldEngine | null = null;
     try {
-      const sampleModel = loadSamplePlace();
-      engine = new WorldEngine(mount, sampleModel);
+      const neutralModel = createNeutralGroundModel();
+      engine = new WorldEngine(mount, neutralModel, { autostart: stage5Mode });
       engine.setLocalInputCallback((sample) => {
         mpClient.sendInput(sample);
       });
@@ -253,17 +253,26 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
       if (bootParams.get('autostart') === '1' && bootParams.get('game')) {
         mpAutoJoinedRef.current = true;
       }
-      void engine.init().then(() => {
-        if (stage5Mode && useClientStore.getState().appState === 'title') {
-          useClientStore.getState().setAppState('playing');
-        }
-        if (useClientStore.getState().appState === 'playing' && !mpAutoJoinedRef.current) {
-          mpAutoJoinedRef.current = true;
-          connectMultiplayer();
-        }
-      });
+      void engine
+        .init()
+        .then(() => {
+          if (stage5Mode && useClientStore.getState().appState === 'title') {
+            useClientStore.getState().setAppState('playing');
+          }
+          if (useClientStore.getState().appState === 'playing' && !mpAutoJoinedRef.current) {
+            mpAutoJoinedRef.current = true;
+            connectMultiplayer();
+          }
+        })
+        .catch((err) => {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'تعذر تشغيل محرك اللعبة ثلاثي الأبعاد.';
+          useClientStore.getState().setError(msg);
+        });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Failed to load sample place.json';
+      const msg = error instanceof Error ? error.message : 'Failed to initialize 3D engine';
       useClientStore.getState().setError(msg);
     }
 
@@ -280,6 +289,7 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
       window.clearInterval(pollTimer);
       unsub();
       window.removeEventListener('resize', checkTouchOrMobile);
+      coarseMq?.removeEventListener?.('change', checkTouchOrMobile);
       mpClient.disconnect();
       mpClientRef.current = null;
       engine?.dispose();
@@ -318,17 +328,6 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
 
   const handleTouchZoomDelta = useCallback((delta: number) => {
     engineRef.current?.applyCameraZoomDelta(delta);
-  }, []);
-
-  const getPlaceJson = useCallback(() => {
-    return engineRef.current?.exportPlaceJson() ?? '';
-  }, []);
-
-  const loadPlaceJson = useCallback((raw: string) => {
-    if (!engineRef.current) {
-      return { ok: false as const, error: 'المحرك غير جاهز بعد.' };
-    }
-    return engineRef.current.loadPlaceFromJson(raw);
   }, []);
 
   const handleApplyAvatarConfig = useCallback((config: AvatarConfig) => {
@@ -439,7 +438,7 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
           buyerName: actor.displayName,
           assetId,
           saleKind,
-          gameId: saleKind === 'in_game' ? 'sunlit-courtyard' : null,
+          gameId: saleKind === 'in_game' ? store.activeGameId : null,
         });
         store.setEconomyAccount(res.account);
         const catalog = await fetchEconomyCatalog(actor.uid);
@@ -469,7 +468,7 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
           buyerId: actor.uid,
           buyerName: actor.displayName,
           inventoryId,
-          gameId: 'sunlit-courtyard',
+          gameId: store.activeGameId,
         });
         store.setEconomyAccount(res.account);
         const catalog = await fetchEconomyCatalog(actor.uid);
@@ -569,12 +568,16 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
       const store = useClientStore.getState();
       try {
         const res = await triggerEscrowRelease(simulateDaysAhead);
-        const currentCreator = store.economyCreatorSummary?.creatorId ?? 'creator_nadia';
-        const [summary] = await Promise.all([
-          fetchCreatorRevenue(currentCreator),
-          refreshEconomy(),
-        ]);
-        store.setEconomyCreatorSummary(summary);
+        const currentCreator = store.economyCreatorSummary?.creatorId;
+        if (currentCreator) {
+          const [summary] = await Promise.all([
+            fetchCreatorRevenue(currentCreator),
+            refreshEconomy(),
+          ]);
+          store.setEconomyCreatorSummary(summary);
+        } else {
+          await refreshEconomy();
+        }
         store.setEconomyNotice({
           kind: 'ok',
           text:
@@ -695,19 +698,6 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
     void refreshHubFeed({ sortBy: 'players', genre: 'all', query: '' });
   }, [refreshHubFeed]);
 
-  const handleOpenStudio = useCallback(() => {
-    const store = useClientStore.getState();
-    mpClientRef.current?.disconnect();
-    store.resetMpSession();
-    engineRef.current?.clearRemotePlayers();
-    store.setShowSceneDrawer(false);
-    store.setShowAvatarEditor(false);
-    store.setShowAccountDrawer(false);
-    store.setShowMultiplayerDrawer(false);
-    store.setShowStoreDrawer(false);
-    store.setAppState('studio');
-  }, []);
-
   useEffect(() => {
     void refreshHubFeed();
     const timer = window.setInterval(() => {
@@ -753,7 +743,39 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
       {/* Isolated WebGL canvas mount outside React HUD reconciliation */}
       <div ref={mountRef} className="fixed inset-0 h-full w-full" />
 
-      {stage5Mode ? (
+      {stage5Mode && errorMessage ? (
+        <div
+          dir="rtl"
+          role="alert"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#102033]/95 p-6 text-white"
+        >
+          <div className="w-full max-w-md rounded-xl border border-[#FF4D4D]/40 bg-[#15283f] p-6 text-center shadow-2xl">
+            <h1 className="text-lg font-bold text-[#fecaca]">تعذر تشغيل عالم اللعبة</h1>
+            <p className="mt-2 break-words text-sm text-white/85">{errorMessage}</p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="min-h-[44px] rounded-lg bg-[#FF3B5C] px-5 text-sm font-semibold text-white hover:opacity-90 cursor-pointer"
+              >
+                إعادة المحاولة
+              </button>
+              {onLeaveGame && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    useClientStore.getState().setError(null);
+                    onLeaveGame();
+                  }}
+                  className="min-h-[44px] rounded-lg border border-white/25 bg-white/10 px-5 text-sm font-semibold text-white hover:bg-white/20 cursor-pointer"
+                >
+                  العودة للرئيسية
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : stage5Mode ? (
         <InGameHudOverlay
           onRespawn={handleRespawn}
           onResetCamera={handleResetCamera}
@@ -785,8 +807,6 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
             onTouchMove={handleTouchMove}
             onTouchJump={handleTouchJump}
             onTouchLookDelta={handleTouchLookDelta}
-            getPlaceJson={getPlaceJson}
-            loadPlaceJson={loadPlaceJson}
             onApplyAvatarConfig={handleApplyAvatarConfig}
             onUploadClothing={handleUploadClothing}
             onUploadGlb={handleUploadGlb}
@@ -811,7 +831,6 @@ export function GameViewport({ stage5Mode = false, onLeaveGame }: GameViewportPr
             onOpenGameDetail={handleOpenGameDetail}
             onRefreshHubFeed={(opts) => void refreshHubFeed(opts)}
             onReturnToHub={handleReturnToHub}
-            onOpenStudio={handleOpenStudio}
           />
         </Suspense>
       )}

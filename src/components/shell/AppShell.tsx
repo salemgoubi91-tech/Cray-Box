@@ -1,10 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   Bell,
-  Coins,
   Compass,
   Globe,
-  Hammer,
   Home,
   LogOut,
   Menu,
@@ -26,16 +24,12 @@ import { useOnboardingStore } from '../../state/onboardingStore';
 import {
   isSearchQueryUnsafe,
   matchesSearchText,
-  SEARCH_COMMUNITIES,
-  SEARCH_MARKET_ITEMS,
-  SEARCH_PLAYERS,
   usePlatformCatalogStore,
 } from '../../state/platformCatalogStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { Badge, BrandLogo, Button, Card, Modal } from '../ui';
-import { WalletAndPlusModal } from './WalletAndPlusModal';
 
-export type ShellNavTab = 'home' | 'discovery' | 'avatar' | 'create' | 'more';
+export type ShellNavTab = 'home' | 'discovery' | 'avatar' | 'more';
 export type MoreMenuSection =
   | 'profile'
   | 'messages'
@@ -78,13 +72,10 @@ export function AppShell({
   const account = useOnboardingStore((s) => s.account);
   const signOut = useOnboardingStore((s) => s.signOut);
 
-  const coins = usePlatformCatalogStore((s) => s.coins);
-  const hasPlus = usePlatformCatalogStore((s) => s.hasPlus);
   const experiences = usePlatformCatalogStore((s) => s.experiences);
   const notifications = usePlatformCatalogStore((s) => s.notifications);
   const markAllNotificationsRead = usePlatformCatalogStore((s) => s.markAllNotificationsRead);
 
-  const [walletOpen, setWalletOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
 
@@ -94,7 +85,7 @@ export function AppShell({
 
   const searchResults = useMemo(() => {
     if (!trimmedSearch || searchBlocked) {
-      return { games: [], players: [], communities: [], market: [] };
+      return { games: [] };
     }
     return {
       games: experiences
@@ -105,26 +96,10 @@ export function AppShell({
           ),
         )
         .slice(0, 4),
-      players: SEARCH_PLAYERS.filter((p) =>
-        matchesSearchText(`${p.username} ${p.displayNameAr} ${p.displayNameEn}`, trimmedSearch),
-      ).slice(0, 3),
-      communities: SEARCH_COMMUNITIES.filter((c) =>
-        matchesSearchText(`${c.nameAr} ${c.nameEn}`, trimmedSearch),
-      ).slice(0, 3),
-      market: SEARCH_MARKET_ITEMS.filter((m) =>
-        matchesSearchText(
-          `${m.nameAr} ${m.nameEn} ${m.categoryAr} ${m.categoryEn}`,
-          trimmedSearch,
-        ),
-      ).slice(0, 3),
     };
   }, [trimmedSearch, searchBlocked, experiences]);
 
-  const totalResults =
-    searchResults.games.length +
-    searchResults.players.length +
-    searchResults.communities.length +
-    searchResults.market.length;
+  const totalResults = searchResults.games.length;
 
   const navItems: { id: ShellNavTab; label: string; icon: React.ReactNode }[] = [
     { id: 'home', label: t('shell.navHome'), icon: <Home size={19} aria-hidden="true" /> },
@@ -134,7 +109,6 @@ export function AppShell({
       icon: <Compass size={19} aria-hidden="true" />,
     },
     { id: 'avatar', label: t('shell.navAvatar'), icon: <User size={19} aria-hidden="true" /> },
-    { id: 'create', label: t('shell.navCreate'), icon: <Hammer size={19} aria-hidden="true" /> },
     { id: 'more', label: t('shell.navMore'), icon: <Menu size={19} aria-hidden="true" /> },
   ];
 
@@ -194,7 +168,7 @@ export function AppShell({
     <div className="min-h-screen bg-[var(--cb-canvas)] text-[var(--cb-text-primary)] flex flex-col">
       {/* Top Bar: 60px, #FFFFFF light / #171921 dark, 1px border */}
       <header className="sticky top-0 z-30 h-[60px] border-b border-[var(--cb-border)] bg-[var(--cb-nav)]">
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-3 sm:px-5">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-5">
           {/* Start: Brand */}
           <button
             type="button"
@@ -202,13 +176,19 @@ export function AppShell({
               onSelectTab('home');
               onSelectMoreSection(null);
             }}
+            aria-label="CRAY BOX"
             className="cb-focus-ring rounded-[8px] shrink-0 cursor-pointer"
           >
-            <BrandLogo size="sm" />
+            <span className="inline-flex sm:hidden">
+              <BrandLogo size="sm" showWordmark={false} />
+            </span>
+            <span className="hidden sm:inline-flex">
+              <BrandLogo size="sm" />
+            </span>
           </button>
 
           {/* Center: Unified Search (supports "exact phrase" + safety filter) */}
-          <div className="relative flex-1 max-w-[520px]">
+          <div className="relative min-w-0 flex-1 max-w-[520px]">
             <div className="relative flex items-center">
               <Search
                 size={16}
@@ -291,85 +271,14 @@ export function AppShell({
                         ))}
                       </div>
                     )}
-
-                    {searchResults.players.length > 0 && (
-                      <div className="border-t border-[var(--cb-border)] pt-2">
-                        <div className="cb-label-md text-[var(--cb-text-muted)] px-2 pb-1">
-                          {t('shell.searchPlayers')}
-                        </div>
-                        {searchResults.players.map((p) => (
-                          <div
-                            key={p.id}
-                            className="flex items-center justify-between px-2 py-1.5 cb-body-sm text-[var(--cb-text-primary)]"
-                          >
-                            <span>{locale === 'ar' ? p.displayNameAr : p.displayNameEn}</span>
-                            <span dir="ltr" className="cb-caption text-[var(--cb-text-muted)]">
-                              @{p.username}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {searchResults.communities.length > 0 && (
-                      <div className="border-t border-[var(--cb-border)] pt-2">
-                        <div className="cb-label-md text-[var(--cb-text-muted)] px-2 pb-1">
-                          {t('shell.searchCommunities')}
-                        </div>
-                        {searchResults.communities.map((c) => (
-                          <div
-                            key={c.id}
-                            className="flex items-center justify-between px-2 py-1.5 cb-body-sm text-[var(--cb-text-primary)]"
-                          >
-                            <span>{locale === 'ar' ? c.nameAr : c.nameEn}</span>
-                            <span className="cb-caption text-[var(--cb-text-muted)] tabular-nums">
-                              {c.membersCount.toLocaleString()}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {searchResults.market.length > 0 && (
-                      <div className="border-t border-[var(--cb-border)] pt-2">
-                        <div className="cb-label-md text-[var(--cb-text-muted)] px-2 pb-1">
-                          {t('shell.searchMarket')}
-                        </div>
-                        {searchResults.market.map((m) => (
-                          <div
-                            key={m.id}
-                            className="flex items-center justify-between px-2 py-1.5 cb-body-sm text-[var(--cb-text-primary)]"
-                          >
-                            <span>{locale === 'ar' ? m.nameAr : m.nameEn}</span>
-                            <span className="cb-caption text-[var(--cb-text-muted)] tabular-nums">
-                              {m.priceCoins} Coins
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* End: CRAY Coins + Notifications + Quick Settings (Theme / Language) */}
+          {/* End: Notifications + Quick Settings (Theme / Language) */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setWalletOpen(true)}
-              aria-label={t('shell.coinsLabel')}
-              className="cb-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border border-[var(--cb-border)] bg-[var(--cb-surface)] px-2.5 sm:px-3 cb-label-md font-semibold text-[var(--cb-text-primary)] hover:bg-[var(--cb-subtle)] tabular-nums cursor-pointer"
-            >
-              <Coins size={15} className="text-[var(--cb-warning)] shrink-0" aria-hidden="true" />
-              <span>{coins.toLocaleString()}</span>
-              {hasPlus && (
-                <span className="hidden sm:inline text-[var(--cb-link)]">
-                  · {t('shell.plusBadge')}
-                </span>
-              )}
-            </button>
 
             <button
               type="button"
@@ -501,7 +410,7 @@ export function AppShell({
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--cb-border)] bg-[var(--cb-nav)] pb-[env(safe-area-inset-bottom,0px)]"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-4">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -528,9 +437,6 @@ export function AppShell({
         </div>
       </nav>
 
-      {/* Wallet & Plus Modal */}
-      <WalletAndPlusModal open={walletOpen} onClose={() => setWalletOpen(false)} />
-
       {/* Notifications Modal */}
       <Modal
         open={notifOpen}
@@ -538,36 +444,46 @@ export function AppShell({
         title={t('shell.notificationsTitle')}
         footer={
           <div className="flex w-full items-center justify-between gap-2">
-            <Button variant="outline" onClick={markAllNotificationsRead}>
-              {t('shell.markAllRead')}
-            </Button>
+            {notifications.length > 0 ? (
+              <Button variant="outline" onClick={markAllNotificationsRead}>
+                {t('shell.markAllRead')}
+              </Button>
+            ) : (
+              <span />
+            )}
             <Button variant="ghost" onClick={() => setNotifOpen(false)}>
               {t('controls.close')}
             </Button>
           </div>
         }
       >
-        <div className="flex flex-col divide-y divide-[var(--cb-border)]">
-          {notifications.map((n) => (
-            <div key={n.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
-              <div className="text-start">
-                <p
-                  className={`cb-body-sm ${
-                    n.read
-                      ? 'text-[var(--cb-text-secondary)]'
-                      : 'font-semibold text-[var(--cb-text-primary)]'
-                  }`}
-                >
-                  {locale === 'ar' ? n.titleAr : n.titleEn}
-                </p>
-                <span className="cb-caption text-[var(--cb-text-muted)]">
-                  {locale === 'ar' ? n.timeAr : n.timeEn}
-                </span>
+        {notifications.length === 0 ? (
+          <p className="py-4 text-center cb-body-sm text-[var(--cb-text-muted)]">
+            {locale === 'ar' ? 'لا توجد إشعارات حالياً.' : 'No notifications right now.'}
+          </p>
+        ) : (
+          <div className="flex flex-col divide-y divide-[var(--cb-border)]">
+            {notifications.map((n) => (
+              <div key={n.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
+                <div className="text-start">
+                  <p
+                    className={`cb-body-sm ${
+                      n.read
+                        ? 'text-[var(--cb-text-secondary)]'
+                        : 'font-semibold text-[var(--cb-text-primary)]'
+                    }`}
+                  >
+                    {locale === 'ar' ? n.titleAr : n.titleEn}
+                  </p>
+                  <span className="cb-caption text-[var(--cb-text-muted)]">
+                    {locale === 'ar' ? n.timeAr : n.timeEn}
+                  </span>
+                </div>
+                {!n.read && <Badge variant="cyan">•</Badge>}
               </div>
-              {!n.read && <Badge variant="cyan">•</Badge>}
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </Modal>
     </div>
   );

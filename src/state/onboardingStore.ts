@@ -147,18 +147,18 @@ function persistAccount(account: OnboardingAccount | null): void {
 }
 
 function defaultGuestAccount(
-  username = 'salem_91',
+  username = 'guest',
   method: OnboardingAccount['authMethodUsed'] = 'password',
 ): OnboardingAccount {
   return {
     username,
-    birthDate: '2009-05-14',
-    ageYears: 17,
-    ageBracket: '13-17',
+    birthDate: '',
+    ageYears: 18,
+    ageBracket: '18+',
     gender: 'unspecified',
     parentalConsent: true,
     contactSanitizedForUnder13: false,
-    verifiedEmail: `${username}@craybox.example`,
+    verifiedEmail: '',
     twoStepEnabled: false,
     twoStepMethod: 'authenticator',
     recoveryCodes: [],
@@ -198,7 +198,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   },
 
   logIn: ({ identifier, method }) => {
-    const cleanHandle = normalizeHandleInput(identifier.split('@')[0] || identifier) || 'salem_91';
+    const cleanHandle = normalizeHandleInput(identifier.split('@')[0] || identifier) || 'guest';
     const existing = get().account;
     const next: OnboardingAccount = existing
       ? {
@@ -208,7 +208,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         }
       : {
           ...defaultGuestAccount(cleanHandle, method),
-          verifiedEmail: identifier.includes('@') ? identifier.trim() : `${cleanHandle}@craybox.example`,
+          verifiedEmail: identifier.includes('@') ? identifier.trim() : '',
         };
     persistAccount(next);
     set({ account: next });

@@ -130,12 +130,12 @@ async function bootstrap(): Promise<void> {
   if (!rootEl) return;
   try {
     const { default: App } = await import('./App.tsx');
-    rootEl.dataset.mounted = '1';
     createRoot(rootEl).render(
       <RootBootBoundary>
         <App />
       </RootBootBoundary>,
     );
+    rootEl.dataset.mounted = '1';
   } catch (err) {
     const text = err instanceof Error ? err.message : String(err);
     showFatalOverlay(text);

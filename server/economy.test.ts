@@ -7,8 +7,94 @@ import {
   verifyZeroSum,
   type CatalogAsset,
 } from '../src/shared/economySchemas.ts';
-import { CREATOR_NADIA_ID, DEFAULT_ECONOMY_GAME_ID, DEFAULT_GAME_OWNER_ID } from './catalogSeed.ts';
 import { InMemoryEconomyStore } from './economyStore.ts';
+
+const TEST_CREATOR_ID = 'test_creator_a';
+const TEST_GAME_ID = 'test-game-id';
+const TEST_GAME_OWNER_ID = 'test_game_owner';
+
+const TEST_CATALOG: CatalogAsset[] = [
+  {
+    assetId: 'back_jetpack',
+    nameAr: 'حقيبة نفاثة اختبارية',
+    descriptionAr: 'عنصر اختبار محلي',
+    type: 'back_accessory',
+    price: 380,
+    floorPrice: 100,
+    creatorId: TEST_CREATOR_ID,
+    creatorName: 'Test Creator',
+    gameId: TEST_GAME_ID,
+    gameOwnerId: TEST_GAME_OWNER_ID,
+    isLimited: false,
+    totalSupply: null,
+    remainingSupply: null,
+    isForSale: true,
+    isDefaultOwned: false,
+    equipSlot: 'Back',
+    presetId: 'jetpack',
+    accentHex: '#00a8e8',
+  },
+  {
+    assetId: 'back_star_wings',
+    nameAr: 'أجنحة اختبارية',
+    descriptionAr: 'عنصر اختبار محلي',
+    type: 'back_accessory',
+    price: 950,
+    floorPrice: 100,
+    creatorId: TEST_CREATOR_ID,
+    creatorName: 'Test Creator',
+    gameId: TEST_GAME_ID,
+    gameOwnerId: TEST_GAME_OWNER_ID,
+    isLimited: false,
+    totalSupply: null,
+    remainingSupply: null,
+    isForSale: true,
+    isDefaultOwned: false,
+    equipSlot: 'Back',
+    presetId: 'star_wings',
+    accentHex: '#f59e0b',
+  },
+  {
+    assetId: 'vip_courtyard_pass',
+    nameAr: 'تصريح اختباري',
+    descriptionAr: 'عنصر اختبار محلي',
+    type: 'game_pass',
+    price: 300,
+    floorPrice: 100,
+    creatorId: TEST_CREATOR_ID,
+    creatorName: 'Test Creator',
+    gameId: TEST_GAME_ID,
+    gameOwnerId: TEST_GAME_OWNER_ID,
+    isLimited: false,
+    totalSupply: null,
+    remainingSupply: null,
+    isForSale: true,
+    isDefaultOwned: false,
+    equipSlot: null,
+    presetId: null,
+    accentHex: '#22c55e',
+  },
+  {
+    assetId: 'hat_golden_crown',
+    nameAr: 'تاج اختباري محدود',
+    descriptionAr: 'عنصر اختبار محلي',
+    type: 'hat',
+    price: 450,
+    floorPrice: 100,
+    creatorId: TEST_CREATOR_ID,
+    creatorName: 'Test Creator',
+    gameId: TEST_GAME_ID,
+    gameOwnerId: TEST_GAME_OWNER_ID,
+    isLimited: true,
+    totalSupply: 10,
+    remainingSupply: 10,
+    isForSale: true,
+    isDefaultOwned: false,
+    equipSlot: 'Hat',
+    presetId: 'golden_crown',
+    accentHex: '#eab308',
+  },
+];
 
 test('revenue splits satisfy zero-sum and exact remainder rounding to platform', () => {
   const oddPrices = [0, 1, 7, 13, 99, 100, 333, 550, 999, 1000, 1250];
@@ -69,10 +155,10 @@ test('concurrent double purchase allows exactly one charge on normal and last li
     type: 'hat',
     price: 200,
     floorPrice: 100,
-    creatorId: CREATOR_NADIA_ID,
-    creatorName: 'نادية',
-    gameId: DEFAULT_ECONOMY_GAME_ID,
-    gameOwnerId: DEFAULT_GAME_OWNER_ID,
+    creatorId: TEST_CREATOR_ID,
+    creatorName: 'Test Creator',
+    gameId: TEST_GAME_ID,
+    gameOwnerId: TEST_GAME_OWNER_ID,
     isLimited: true,
     totalSupply: 1,
     remainingSupply: 1,
@@ -132,14 +218,14 @@ test('concurrent double purchase allows exactly one charge on normal and last li
       assetId: 'hat_test_last_one',
       idempotencyKey: 'race-lim-a',
       saleKind: 'in_game',
-      gameId: DEFAULT_ECONOMY_GAME_ID,
+      gameId: TEST_GAME_ID,
     }),
     store.purchaseAsset({
       buyerId: 'buyer_b',
       assetId: 'hat_test_last_one',
       idempotencyKey: 'race-lim-b',
       saleKind: 'in_game',
-      gameId: DEFAULT_ECONOMY_GAME_ID,
+      gameId: TEST_GAME_ID,
     }),
   ]);
   const limOk = limitedRace.filter((r) => r.status === 'fulfilled');
@@ -156,7 +242,11 @@ test('concurrent double purchase allows exactly one charge on normal and last li
 });
 
 test('repeated idempotency key returns identical tx and charges exactly once', async () => {
-  const store = new InMemoryEconomyStore({ starterGrantAmount: 1000, seedInitialResale: false });
+  const store = new InMemoryEconomyStore({
+    starterGrantAmount: 1000,
+    seedInitialResale: false,
+    initialCatalog: TEST_CATALOG,
+  });
   await store.bootstrapAccount('buyer_idem', 'ماجد');
 
   const first = await store.purchaseAsset({
@@ -181,7 +271,11 @@ test('repeated idempotency key returns identical tx and charges exactly once', a
 });
 
 test('insufficient balance rejects purchase cleanly without negative balance', async () => {
-  const store = new InMemoryEconomyStore({ starterGrantAmount: 100, seedInitialResale: false });
+  const store = new InMemoryEconomyStore({
+    starterGrantAmount: 100,
+    seedInitialResale: false,
+    initialCatalog: TEST_CATALOG,
+  });
   await store.bootstrapAccount('buyer_low', 'ليلى');
 
   await assert.rejects(
@@ -202,7 +296,11 @@ test('insufficient balance rejects purchase cleanly without negative balance', a
 });
 
 test('30-day escrow release job is idempotent and safe to run twice', async () => {
-  const store = new InMemoryEconomyStore({ starterGrantAmount: 1200, seedInitialResale: false });
+  const store = new InMemoryEconomyStore({
+    starterGrantAmount: 1200,
+    seedInitialResale: false,
+    initialCatalog: TEST_CATALOG,
+  });
   await store.bootstrapAccount('buyer_escrow', 'طارق');
   const t0 = 1_700_000_000_000;
 
@@ -222,7 +320,7 @@ test('30-day escrow release job is idempotent and safe to run twice', async () =
   assert.equal(earlyRun.releasedCount, 0);
   assert.equal(earlyRun.releasedAmount, 0);
 
-  const creatorBefore = await store.getCreatorRevenue(CREATOR_NADIA_ID);
+  const creatorBefore = await store.getCreatorRevenue(TEST_CREATOR_ID);
   assert.equal(creatorBefore.escrowPending, expectedCreatorShare);
   assert.equal(creatorBefore.earned, 0);
 
@@ -238,13 +336,17 @@ test('30-day escrow release job is idempotent and safe to run twice', async () =
   assert.equal(dueRun2.releasedAmount, 0);
   assert.equal(dueRun2.globalZeroSum.ok, true);
 
-  const creatorAfter = await store.getCreatorRevenue(CREATOR_NADIA_ID);
+  const creatorAfter = await store.getCreatorRevenue(TEST_CREATOR_ID);
   assert.equal(creatorAfter.escrowPending, 0);
   assert.equal(creatorAfter.earned, expectedCreatorShare);
 });
 
 test('game pass check and limited resale 50/10/10/30 split work accurately', async () => {
-  const store = new InMemoryEconomyStore({ starterGrantAmount: 2000, seedInitialResale: false });
+  const store = new InMemoryEconomyStore({
+    starterGrantAmount: 2000,
+    seedInitialResale: false,
+    initialCatalog: TEST_CATALOG,
+  });
   await store.bootstrapAccount('seller_1', 'ريم');
   await store.bootstrapAccount('buyer_2', 'خالد');
 
@@ -255,7 +357,7 @@ test('game pass check and limited resale 50/10/10/30 split work accurately', asy
     assetId: 'vip_courtyard_pass',
     idempotencyKey: 'pass-buy-1',
     saleKind: 'in_game',
-    gameId: DEFAULT_ECONOMY_GAME_ID,
+    gameId: TEST_GAME_ID,
   });
   assert.equal(await store.hasGamePass('buyer_2', 'vip_courtyard_pass'), true);
 
@@ -276,7 +378,7 @@ test('game pass check and limited resale 50/10/10/30 split work accurately', asy
     buyerId: 'buyer_2',
     inventoryId: invId,
     idempotencyKey: 'crown-resale-1',
-    gameId: DEFAULT_ECONOMY_GAME_ID,
+    gameId: TEST_GAME_ID,
   });
 
   assert.equal(resale.inventoryItem.ownerId, 'buyer_2');
