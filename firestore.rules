@@ -1,0 +1,389 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny global safety net (very first rule)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameKey(name) {
+      return name is string && name.size() >= 3 && name.size() <= 20 && name.matches('^[a-z0-9_]{3,20}$');
+    }
+
+    function isValidHex(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidOptionalUrl(url) {
+      return url is string && url.size() <= 512 && (url == '' || url.matches('^https://.+'));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isSafeShortId(val) {
+      return val is string && val.size() >= 1 && val.size() <= 64 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNullableSafeShortId(val) {
+      return val == null || isSafeShortId(val);
+    }
+
+    function sortedPairId(a, b) {
+      return a < b ? (a + '_' + b) : (b + '_' + a);
+    }
+
+    // --- Validation Blueprints (no resource/diff inside helpers) ---
+    function isValidBalances(b) {
+      return b is map
+        && b.keys().hasAll(['spendable', 'earned'])
+        && b.keys().hasOnly(['spendable', 'earned'])
+        && b.spendable is int && b.spendable >= 0
+        && b.earned is int && b.earned >= 0;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'username', 'displayName', 'bio', 'role', 'balances', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'bio', 'avatarPhotoUrl', 'role', 'balances', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && isValidUsernameKey(data.username)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.bio is string && data.bio.size() <= 160
+        && (!('avatarPhotoUrl' in data) || isValidOptionalUrl(data.avatarPhotoUrl))
+        && data.role in ['player', 'creator', 'moderator', 'admin']
+        && isValidBalances(data.balances)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAccount(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameClaim(data, username) {
+      return data.keys().hasAll(['uid', 'username', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && isValidUsernameKey(data.username) && data.username == username
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBodyColors(c) {
+      return c is map
+        && c.keys().hasAll(['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'])
+        && c.keys().hasOnly(['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'])
+        && isValidHex(c.head)
+        && isValidHex(c.torso)
+        && isValidHex(c.leftArm)
+        && isValidHex(c.rightArm)
+        && isValidHex(c.leftLeg)
+        && isValidHex(c.rightLeg);
+    }
+
+    function isValidAvatarScales(s) {
+      return s is map
+        && s.keys().hasAll(['height', 'width', 'depth', 'head', 'proportion', 'bodyType'])
+        && s.keys().hasOnly(['height', 'width', 'depth', 'head', 'proportion', 'bodyType'])
+        && s.height is number && s.height >= 0.8 && s.height <= 1.25
+        && s.width is number && s.width >= 0.75 && s.width <= 1.2
+        && s.depth is number && s.depth >= 0.75 && s.depth <= 1.2
+        && s.head is number && s.head >= 0.8 && s.head <= 1.3
+        && s.proportion is number && s.proportion >= 0 && s.proportion <= 1
+        && s.bodyType is number && s.bodyType >= 0 && s.bodyType <= 1;
+    }
+
+    function isValidAccessories(a) {
+      return a is map
+        && a.keys().hasAll(['Hat', 'Hair', 'Back', 'Waist', 'Grip'])
+        && a.keys().hasOnly(['Hat', 'Hair', 'Back', 'Waist', 'Grip'])
+        && isNullableSafeShortId(a.Hat)
+        && isNullableSafeShortId(a.Hair)
+        && isNullableSafeShortId(a.Back)
+        && isNullableSafeShortId(a.Waist)
+        && isNullableSafeShortId(a.Grip);
+    }
+
+    function isValidSavedAvatar(data, uid) {
+      return data.keys().hasAll(['uid', 'rigType', 'bodyColors', 'scales', 'shirtId', 'pantsId', 'tshirtId', 'accessories', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'rigType', 'bodyColors', 'scales', 'shirtId', 'pantsId', 'tshirtId', 'accessories', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.rigType in ['R6', 'R15']
+        && isValidBodyColors(data.bodyColors)
+        && isValidAvatarScales(data.scales)
+        && isSafeShortId(data.shirtId)
+        && isSafeShortId(data.pantsId)
+        && isSafeShortId(data.tshirtId)
+        && isValidAccessories(data.accessories)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAvatarPayloadOnly(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['rigType', 'bodyColors', 'scales', 'shirtId', 'pantsId', 'tshirtId', 'accessories'])
+        && cfg.keys().hasOnly(['rigType', 'bodyColors', 'scales', 'shirtId', 'pantsId', 'tshirtId', 'accessories'])
+        && cfg.rigType in ['R6', 'R15']
+        && isValidBodyColors(cfg.bodyColors)
+        && isValidAvatarScales(cfg.scales)
+        && isSafeShortId(cfg.shirtId)
+        && isSafeShortId(cfg.pantsId)
+        && isSafeShortId(cfg.tshirtId)
+        && isValidAccessories(cfg.accessories);
+    }
+
+    function isValidFriendship(data, pairId) {
+      return data.keys().hasAll(['requesterId', 'addresseeId', 'members', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requesterId', 'addresseeId', 'members', 'status', 'blockedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.requesterId)
+        && isValidId(data.addresseeId)
+        && data.requesterId != data.addresseeId
+        && pairId == sortedPairId(data.requesterId, data.addresseeId)
+        && data.members is list
+        && data.members.size() == 2
+        && data.members[0] is string && data.members[1] is string
+        && data.members[0] < data.members[1]
+        && (data.members[0] == data.requesterId || data.members[0] == data.addresseeId)
+        && (data.members[1] == data.requesterId || data.members[1] == data.addresseeId)
+        && data.status in ['pending', 'accepted', 'blocked']
+        && (!('blockedBy' in data) || data.blockedBy == null || (isValidId(data.blockedBy) && data.blockedBy in data.members))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPresence(data, uid) {
+      return data.keys().hasAll(['uid', 'status', 'currentPlaceName', 'lastSeenAt'])
+        && data.keys().hasOnly(['uid', 'status', 'currentPlaceName', 'lastSeenAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.status in ['online', 'away', 'offline']
+        && data.currentPlaceName is string && data.currentPlaceName.size() <= 64
+        && data.lastSeenAt is timestamp;
+    }
+
+    function isValidOutfit(data) {
+      return data.keys().hasAll(['userId', 'name', 'description', 'avatarConfig', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'name', 'description', 'avatarConfig', 'createdAt'])
+        && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.description is string && data.description.size() <= 160
+        && isValidAvatarPayloadOnly(data.avatarConfig)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Admin registry (server-managed only) ---
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
+    // --- Public User Profiles (PII-isolated; role & balances server-write only) ---
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if false; // Exact discovery goes through /usernames/{username}
+
+      allow create: if isVerifiedUser()
+        && isOwner(uid)
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().role == 'player'
+        && incoming().balances.spendable == 0
+        && incoming().balances.earned == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/usernames/$(incoming().username))
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == uid;
+
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && (
+          (
+            isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'avatarPhotoUrl', 'updatedAt'])
+            && incoming().uid == existing().uid
+            && incoming().username == existing().username
+            && incoming().role == existing().role
+            && incoming().balances == existing().balances
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if false;
+
+      // Private PII subcollection (email stored strictly here)
+      match /private/account {
+        allow get: if (isOwner(uid) || isAdmin()) && isValidId(uid);
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidPrivateAccount(incoming(), uid)
+          && incoming().email == request.auth.token.email
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isOwner(uid)
+          && isValidId(uid)
+          && isValidPrivateAccount(incoming(), uid)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+          && incoming().uid == existing().uid
+          && incoming().email == request.auth.token.email
+          && incoming().updatedAt == request.time;
+
+        allow delete: if false;
+      }
+    }
+
+    // --- Immutable Unique Usernames ---
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidUsernameKey(username);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidUsernameKey(username)
+        && isValidUsernameClaim(incoming(), username)
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // --- Saved Modular Avatars (publicly readable by signed-in peers, owner-write only) ---
+    match /avatars/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isOwner(uid)
+        && isValidId(uid)
+        && isValidSavedAvatar(incoming(), uid)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isOwner(uid)
+        && isValidId(uid)
+        && isValidSavedAvatar(incoming(), uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rigType', 'bodyColors', 'scales', 'shirtId', 'pantsId', 'tshirtId', 'accessories', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // --- Friendships (sorted pair IDs, action-based transitions) ---
+    match /friendships/{pairId} {
+      allow get: if isSignedIn() && isValidId(pairId) && request.auth.uid in existing().members;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.members;
+
+      allow create: if isVerifiedUser()
+        && isValidId(pairId)
+        && isValidFriendship(incoming(), pairId)
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && (!('blockedBy' in incoming()) || incoming().blockedBy == null)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(incoming().addresseeId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(pairId)
+        && isValidFriendship(incoming(), pairId)
+        && request.auth.uid in existing().members
+        && incoming().requesterId == existing().requesterId
+        && incoming().addresseeId == existing().addresseeId
+        && incoming().members == existing().members
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Addressee accepts a pending request
+          (
+            existing().status == 'pending'
+            && request.auth.uid == existing().addresseeId
+            && incoming().status == 'accepted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          // Action 2: Either participant blocks the other (unless already blocked by the other user)
+          || (
+            (existing().status != 'blocked' || existing().blockedBy == request.auth.uid)
+            && incoming().status == 'blocked'
+            && incoming().blockedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'blockedBy', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(pairId)
+        && request.auth.uid in existing().members
+        && (existing().status != 'blocked' || existing().blockedBy == request.auth.uid);
+    }
+
+    // --- Online Presence (non-PII heartbeat) ---
+    match /presence/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isOwner(uid)
+        && isValidId(uid)
+        && isValidPresence(incoming(), uid)
+        && incoming().lastSeenAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isOwner(uid)
+        && isValidId(uid)
+        && isValidPresence(incoming(), uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentPlaceName', 'lastSeenAt'])
+        && incoming().uid == existing().uid
+        && incoming().lastSeenAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // --- Saved Outfits (strictly owner-scoped) ---
+    match /outfits/{outfitId} {
+      allow get: if isSignedIn() && isValidId(outfitId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(outfitId)
+        && isValidOutfit(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(outfitId) && existing().userId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,272 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public player profile (no PII email/phone). Protected fields role and balances are server-write only.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Firebase Auth UID matching document ID."
+        },
+        "username": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{3,20}$",
+          "minLength": 3,
+          "maxLength": 20,
+          "description": "Unique lowercase username reserved in usernames/{username}."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Public display name shown in game and friend lists."
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Short player profile bio."
+        },
+        "avatarPhotoUrl": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Optional sanitized HTTPS avatar image URL."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["player", "creator", "moderator", "admin"],
+          "description": "Account role (always player on client create; server-write only thereafter)."
+        },
+        "balances": {
+          "type": "object",
+          "description": "Virtual CrayBux balances { spendable, earned } (server-write only)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": ["uid", "username", "displayName", "bio", "role", "balances", "createdAt", "updatedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Strictly owner-only PII document storing user email outside public user profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Immutable uniqueness lock mapping lowercase username to owning UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "username": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{3,20}$",
+          "minLength": 3,
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "createdAt"]
+    },
+    "SavedAvatar": {
+      "title": "SavedAvatar",
+      "description": "Persisted modular avatar configuration matching Stage 2 AvatarConfigSchema.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "rigType": {
+          "type": "string",
+          "enum": ["R6", "R15"]
+        },
+        "bodyColors": {
+          "type": "object",
+          "description": "Hex colors for head, torso, leftArm, rightArm, leftLeg, rightLeg."
+        },
+        "scales": {
+          "type": "object",
+          "description": "Six R15 numeric scale parameters within safe bounds."
+        },
+        "shirtId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pantsId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tshirtId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "accessories": {
+          "type": "object",
+          "description": "Attachment slot map for Hat, Hair, Back, Waist, Grip."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "rigType", "bodyColors", "scales", "shirtId", "pantsId", "tshirtId", "accessories", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Social relationship keyed by sorted UID pair {minUid}_{maxUid}.",
+      "type": "object",
+      "properties": {
+        "requesterId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "addresseeId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "members": {
+          "type": "array",
+          "description": "Exact 2-element sorted pair [minUid, maxUid] for scoped queries."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "blocked"]
+        },
+        "blockedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requesterId", "addresseeId", "members", "status", "createdAt", "updatedAt"]
+    },
+    "Presence": {
+      "title": "Presence",
+      "description": "Lightweight online presence heartbeat document (non-PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["online", "away", "offline"]
+        },
+        "currentPlaceName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "status", "currentPlaceName", "lastSeenAt"]
+    },
+    "Outfit": {
+      "title": "Outfit",
+      "description": "Saved user avatar outfit preset.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "avatarConfig": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "name", "description", "avatarConfig", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public player profile without PII email; role and balances are server-write only."
+    },
+    "/users/{uid}/private/account": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Private owner-only account info containing email."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Immutable unique lowercase username reservation document."
+    },
+    "/avatars/{uid}": {
+      "schema": { "$ref": "#/entities/SavedAvatar" },
+      "description": "Player's saved R6/R15 modular avatar configuration."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friend requests, accepted friendships, and blocks keyed by sorted UID pair."
+    },
+    "/presence/{uid}": {
+      "schema": { "$ref": "#/entities/Presence" },
+      "description": "Live online/away/offline status for signed-in users."
+    },
+    "/outfits/{outfitId}": {
+      "schema": { "$ref": "#/entities/Outfit" },
+      "description": "User-saved avatar outfit presets."
+    }
+  }
+}

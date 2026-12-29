@@ -1,0 +1,6 @@
+{
+  "name": "Cray Box",
+  "description": "منصة ألعاب ثلاثية الأبعاد مبنية من محتوى المستخدمين — المرحلة 1: صيغة المشهد والعالم ثلاثي الأبعاد",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
